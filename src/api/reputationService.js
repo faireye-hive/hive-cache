@@ -159,8 +159,10 @@ function saveBatchToLocalStorage(mapOfScores, syncToServer = true) {
     if (syncToServer && Object.keys(serverObj).length > 0) {
       scheduleServerReputationBackup(serverObj);
     }
+    return true;
   } catch (e) {
     console.error('Erro ao persistir lote de reputação no localStorage:', e);
+    return false;
   }
 }
 
@@ -192,8 +194,10 @@ export function clearReputationCache() {
   pendingFetches.clear();
   try {
     localStorage.removeItem(STORAGE_KEY);
+    return true;
   } catch (e) {
     console.warn('Erro ao remover cache do storage:', e);
+    return false;
   }
 }
 
@@ -352,88 +356,98 @@ export async function fetchReputationsRpcBatch(authors, forceRefresh = false) {
   return results;
 }
 
-/**
- * Atualiza todas as reputações dos autores da lista usando HAFSQL (Modo Total / Forçar HAFSQL)
- * Endpoint: https://rpc.mahdiyari.info/hafsql/reputations/${author}
- * @param {string[]} authors
- * @param {Function} [onProgress] - callback (doneCount, totalCount, lastAuthor, lastScore)
- * @returns {Promise<{ updatedCount: number, errorsCount: number }>}
- */
-export async function syncAllWithHafsql(authors, onProgress = null) {
-  if (!Array.isArray(authors) || authors.length === 0) {
-    return { updatedCount: 0, errorsCount: 0 };
+function confirmedScore(raw) {
+  if (!['number', 'string'].includes(typeof raw) || !String(raw).trim() || !Number.isFinite(Number(raw))) {
+    return null;
+  }
+  return formatRawReputation(raw);
+}
+
+async function requestConfirmedHafsql(author, signal) {
+  const response = await fetch(`https://rpc.mahdiyari.info/hafsql/reputations/${encodeURIComponent(author)}`, {
+    headers: { Accept: 'application/json, text/plain, */*' },
+    signal: AbortSignal.any([signal, AbortSignal.timeout(5000)]),
+  });
+  if (!response.ok) return null;
+  const text = (await response.text()).trim();
+  try {
+    const json = JSON.parse(text);
+    if (json && typeof json === 'object') return confirmedScore(json.reputation ?? json.rep ?? json.result);
+    return confirmedScore(json);
+  } catch {
+    return confirmedScore(text);
+  }
+}
+
+async function requestConfirmedRpc(authors, signal) {
+  const results = new Map();
+  for (const node of HIVE_RPC_NODES) {
+    if (signal.aborted || results.size === authors.length) break;
+    const missing = authors.filter(author => !results.has(author));
+    const payload = missing.map((account, index) => ({
+      jsonrpc: '2.0', id: index + 1, method: 'bridge.get_profile', params: { account },
+    }));
+    try {
+      const response = await fetch(node, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.any([signal, AbortSignal.timeout(4000)]),
+      });
+      if (!response.ok) continue;
+      const rows = await response.json();
+      if (!Array.isArray(rows)) continue;
+      for (const row of rows) {
+        if (!Number.isInteger(row?.id) || row.error || !row?.result) continue;
+        const author = missing[row.id - 1];
+        if (!author || row.result.name !== author) continue;
+        const score = confirmedScore(row.result.reputation);
+        if (score !== null) results.set(author, score);
+      }
+    } catch {
+      // Try the next RPC provider only for accounts without a confirmed result.
+    }
+  }
+  return results;
+}
+
+// Explicit refreshes report only verified scores. An unavailable upstream
+// never becomes a synthetic reputation or overwrites a previous good score.
+export async function refreshConfirmedReputations(authors, {
+  source = 'rpc', signal = new AbortController().signal, onProgress,
+} = {}) {
+  const unique = [...new Set(authors
+    .map(author => String(author || '').trim().toLowerCase().replace(/^@/, ''))
+    .filter(author => /^[a-z][a-z0-9.-]{2,15}$/.test(author)))];
+  if (source !== 'hafsql' && source !== 'rpc') throw new Error('Unknown reputation provider.');
+  const batchSize = source === 'hafsql' ? 6 : 20;
+  let resolved = 0;
+  let processed = 0;
+  let persisted = true;
+
+  for (let i = 0; i < unique.length && !signal.aborted; i += batchSize) {
+    const batch = unique.slice(i, i + batchSize);
+    let scores;
+    if (source === 'rpc') {
+      scores = await requestConfirmedRpc(batch, signal);
+    } else {
+      const replies = await Promise.allSettled(batch.map(async author => [author, await requestConfirmedHafsql(author, signal)]));
+      scores = new Map(replies
+        .filter(reply => reply.status === 'fulfilled' && reply.value[1] !== null)
+        .map(reply => reply.value));
+    }
+
+    for (const [author, score] of scores) {
+      reputationMemoryCache.set(author, score);
+      updateAuthorReputationBadges(author, score);
+    }
+    if (scores.size) persisted = saveBatchToLocalStorage(scores, false) && persisted;
+    resolved += scores.size;
+    processed += batch.length;
+    onProgress?.({ processed, resolved, total: unique.length });
   }
 
-  const uniqueAuthors = [
-    ...new Set(
-      authors
-        .map((a) => String(a || '').trim().toLowerCase().replace(/^@/, ''))
-        .filter(Boolean)
-    ),
-  ];
-
-  let updatedCount = 0;
-  let errorsCount = 0;
-  const batchScores = new Map();
-  const CONCURRENCY = 6;
-
-  for (let i = 0; i < uniqueAuthors.length; i += CONCURRENCY) {
-    const batch = uniqueAuthors.slice(i, i + CONCURRENCY);
-
-    await Promise.allSettled(
-      batch.map(async (author) => {
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 4000);
-
-          const res = await fetch(`https://rpc.mahdiyari.info/hafsql/reputations/${author}`, {
-            headers: { Accept: 'application/json, text/plain, */*' },
-            signal: controller.signal,
-          });
-          clearTimeout(timeoutId);
-
-          if (res.ok) {
-            const text = await res.text();
-            let parsedVal = null;
-            if (!isNaN(text.trim())) {
-              parsedVal = parseFloat(text.trim());
-            } else {
-              try {
-                const j = JSON.parse(text);
-                parsedVal = j.reputation ?? j.rep ?? j.result;
-              } catch (e) {}
-            }
-
-            const finalScore = formatRawReputation(parsedVal !== null ? parsedVal : 25);
-            reputationMemoryCache.set(author, finalScore);
-            batchScores.set(author, finalScore);
-            updateAuthorReputationBadges(author, finalScore);
-            updatedCount++;
-
-            if (typeof onProgress === 'function') {
-              onProgress(updatedCount, uniqueAuthors.length, author, finalScore);
-            }
-          } else {
-            throw new Error(`HTTP ${res.status}`);
-          }
-        } catch (err) {
-          // Se falhar no HAFSQL específico, tenta via RPC como fallback
-          try {
-            const fallbackScore = await fetchAuthorReputation(author, true);
-            batchScores.set(author, fallbackScore);
-            updatedCount++;
-          } catch (e) {
-            errorsCount++;
-          }
-        }
-      })
-    );
-
-    // Salva progresso no localStorage
-    saveBatchToLocalStorage(batchScores);
-  }
-
-  return { updatedCount, errorsCount };
+  return { resolved, total: unique.length, cancelled: signal.aborted, persisted };
 }
 
 /**
@@ -459,9 +473,16 @@ export async function fetchAuthorReputation(rawAuthor, forceRefresh = false) {
   const fetchPromise = (async () => {
     let finalScore = null;
     const mode = getReputationSyncMode();
+    if (mode === 'hafsql') {
+      try {
+        finalScore = await requestConfirmedHafsql(author, new AbortController().signal);
+      } catch {
+        // RPC and the normal fallbacks remain available.
+      }
+    }
 
     // 1. Tenta bridge.get_profile nos nós Hive RPC
-    for (const node of HIVE_RPC_NODES) {
+    for (const node of finalScore === null ? HIVE_RPC_NODES : []) {
       try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 4000);

@@ -1,7 +1,7 @@
 // src/ui/domHelpers.js
 
-import { moderationSettings, allPosts, currentPage, postsPerPage, flaggedPosts, setCurrentPage, setPostsPerPage, getPostTypeFilter, getSortCriteria, getAppFilter, setAppFilter, getDomainFilter, setDomainFilter, getViewMode, setViewMode, getBlacklistFilter, setBlacklistFilter, getMaxReputationFilter, setMaxReputationFilter } from '../config.js';
-import { getRecentPostMatches } from '../moderation/filtering.js';
+import { moderationSettings, allPosts, currentPage, postsPerPage, flaggedPosts, setCurrentPage, setPostsPerPage, getPostTypeFilter, getSortCriteria, getAppFilter, setAppFilter, getDomainFilter, setDomainFilter, getViewMode, setViewMode, getBlacklistFilter, setBlacklistFilter, getMaxReputationFilter, setMaxReputationFilter, setPostTypeFilter } from '../config.js';
+import { getRecentPostMatches, applyFilter } from '../moderation/filtering.js';
 import { isUserMuted, muteUser, unmuteUser } from '../moderation/muting.js';
 import { calculateRiskLevel, escapeHTML, renderPublicationTime, formatPendingPayout, extractPostApp, normalizeAppName, copyTextToClipboard } from '../utils/helpers.js';
 import { getAuthorPendingPayout7d } from '../utils/statsCalculators.js';
@@ -53,6 +53,9 @@ export function initRecentPostsControls() {
     document.getElementById(id).addEventListener("click", () => {
       setCurrentPage(currentPage + direction);
       refreshPostsDisplay();
+      const summary = document.getElementById("postResultsSummary");
+      summary.tabIndex = -1;
+      summary.focus({ preventScroll: true });
     });
   }
 }
@@ -189,17 +192,77 @@ export function refreshPostsDisplay() {
   document.getElementById("prevPage").disabled = currentPage <= 1;
   document.getElementById("nextPage").disabled = currentPage >= totalPages;
 
+  const extras = [
+    currentAppFilter !== "all", currentDomainFilter !== "all",
+    currentBlacklistFilter !== "hide-blacklisted", maxRep !== null, groupByAuthor,
+  ].filter(Boolean).length;
+  const extraBadge = document.getElementById("queueActiveFilters");
+  extraBadge.hidden = !extras;
+  extraBadge.textContent = `${extras} active`;
+
   if (!entries.length) {
-    container.innerHTML = '<div class="no-posts">No posts found</div>';
+    container.innerHTML = allPosts.length
+      ? '<div class="queue-empty"><i class="fas fa-filter" aria-hidden="true"></i><h3>No posts match these filters</h3><p>Try a shorter search or restore the default filters.</p><button type="button" class="btn-action">Reset filters</button></div>'
+      : '<div class="queue-empty"><i class="fas fa-inbox" aria-hidden="true"></i><h3>No cached content yet</h3><p>Reload cached posts or sync the latest posts when shared-cache access is available.</p></div>';
+    container.querySelector("button")?.addEventListener("click", resetRecentFilters);
     return;
   }
 
   const startIndex = (currentPage - 1) * postsPerPage;
   const pageEntries = entries.slice(startIndex, startIndex + postsPerPage);
+  const focused = captureReviewFocus(container);
   container.replaceChildren(...pageEntries.map(entry => groupByAuthor
     ? createAuthorGroup(entry, currentViewMode)
     : createPostCard(entry, currentViewMode)));
+  restoreReviewFocus(container, focused);
   queueReputationFetch([...new Set(pageEntries.map(entry => groupByAuthor ? entry[0].author : entry.author))]);
+}
+
+const focusableCardActions = [
+  ".view-post", ".flag-post", ".queue-post-actions summary", ".copy-body-btn",
+  ".mute-user-btn", ".downvote-post-btn", ".onchain-blacklist-btn",
+  ".btn-refresh-rep", ".post-app", ".post-domain-chip",
+];
+
+function captureReviewFocus(container) {
+  const element = document.activeElement;
+  if (!element || !container.contains(element)) return null;
+  const card = element.closest(".queue-review-card");
+  const selector = focusableCardActions.find(candidate => element.matches(candidate));
+  if (!card?.dataset.id || !selector) return null;
+  return {
+    id: card.dataset.id,
+    selector,
+    index: [...card.querySelectorAll(selector)].indexOf(element),
+    menuOpen: card.querySelector(".queue-post-actions").open,
+  };
+}
+
+function restoreReviewFocus(container, focused) {
+  if (!focused) return;
+  const card = [...container.querySelectorAll(".queue-review-card")].find(card => card.dataset.id === focused.id);
+  if (!card) return;
+  card.querySelector(".queue-post-actions").open = focused.menuOpen;
+  card.querySelectorAll(focused.selector)[focused.index]?.focus({ preventScroll: true });
+}
+
+function resetRecentFilters() {
+  document.getElementById("searchInput").value = "";
+  document.getElementById("searchFilter").selectedIndex = 0;
+  setPostTypeFilter("all");
+  setAppFilter("all");
+  setDomainFilter("all");
+  setBlacklistFilter("hide-blacklisted");
+  setMaxReputationFilter(null);
+  const values = {
+    postTypeFilter: "all", appFilter: "all", domainFilter: "all",
+    blacklistFilter: "hide-blacklisted", reputationFilter: "all",
+  };
+  for (const [id, value] of Object.entries(values)) document.getElementById(id).value = value;
+  const allButton = document.querySelector('.filter-btn[data-filter="all"]');
+  if (allButton) allButton.click();
+  else applyFilter("all");
+  document.getElementById("searchInput").focus();
 }
 
 function createAuthorGroup(posts, viewMode) {
@@ -248,12 +311,12 @@ function createAuthorGroup(posts, viewMode) {
   return group;
 }
 
-export function createPostCard(post, viewMode = "grid") {
-    const div = document.createElement("div");
+export function createPostCard(post, viewMode = "grid", { showFlag = true } = {}) {
+    const div = document.createElement("article");
     const isBlacklisted = isAccountOnchainBlacklisted(post.author);
     const blacklistClass = isBlacklisted ? "is-blacklisted-card" : "";
-    div.className = `post-card ${blacklistClass} ${viewMode === "list" ? "post-card-list" : "post-card-grid"}`;
-    div.dataset.id = post.id;
+    div.className = `post-card queue-review-card ${blacklistClass} ${viewMode === "list" ? "post-card-list" : "post-card-grid"}`;
+    if (post.id != null) div.dataset.id = post.id;
     div.dataset.author = post.author;
 
     const isFlagged = Object.hasOwn(flaggedPosts, post.id);
@@ -265,9 +328,9 @@ export function createPostCard(post, viewMode = "grid") {
     const title = String(post.title ?? "").trim();
     const titleHtml = title ? escapeHTML(title) : '<span class="post-untitled">Untitled</span>';
     const content = typeof post.body === "string" && post.body.trim() ? post.body.trim() : "No content";
-    const contentLimit = viewMode === "list" ? 300 : 150;
+    const contentLimit = viewMode === "list" ? 240 : 140;
     const shortContent = content.length > contentLimit
-      ? escapeHTML(content.slice(0, contentLimit).replace(/\s+\S*$/, "")) + "…"
+      ? escapeHTML(content.slice(0, contentLimit).trimEnd()) + "…"
       : escapeHTML(content);
 
     const rawTags = Array.isArray(post.tags) ? post.tags : String(post.tags ?? "").split(/[,\s]+/);
@@ -282,7 +345,7 @@ export function createPostCard(post, viewMode = "grid") {
     const hasKnownApp = normApp && normApp !== "desconhecido";
     const appTooltip = hasKnownApp ? `Filter posts by ${normApp}` : "Unknown app";
 
-    // Preview seguro de imagem via Proxy oficial da Hive
+    // Keep image previews on the existing validated image proxy.
     const imageHtml = createSafeImagePreviewHtml(post, {
       width: viewMode === "list" ? 140 : 480,
       height: viewMode === "list" ? 100 : 0,
@@ -310,99 +373,78 @@ export function createPostCard(post, viewMode = "grid") {
     const postDomains = extractPostDomains(post, true).slice(0, 2);
     let domainChipsHtml = '';
     if (postDomains.length > 0) {
-      domainChipsHtml = `<div class="post-domains-row">${postDomains.map(d => `<span class="post-domain-chip" data-domain="${escapeHTML(d)}" title="Filter posts by domain: ${escapeHTML(d)}"><i class="fas fa-link"></i> ${escapeHTML(d)}</span>`).join('')}</div>`;
+      domainChipsHtml = `<div class="post-domains-row">${postDomains.map(d => `<button type="button" class="post-domain-chip" data-domain="${escapeHTML(d)}" title="Filter posts by domain: ${escapeHTML(d)}"><i class="fas fa-link"></i> ${escapeHTML(d)}</button>`).join('')}</div>`;
     }
 
     const typeHtml = post.parent_author ? '<span class="post-type">Comment</span>' : '<span class="post-type">Post</span>';
     const riskHtml = `<span class="risk-badge risk-${riskLevel}">${riskLevel.toUpperCase()}</span>`;
-    const appHtml = `<span class="post-app" data-app="${escapeHTML(normApp)}" title="${escapeHTML(appTooltip)}">
-      <i class="fas fa-cube" aria-hidden="true"></i> ${escapeHTML(hasKnownApp ? rawApp : "Unknown app")}
-    </span>`;
+    const appHtml = hasKnownApp ? `<button type="button" class="post-app" data-app="${escapeHTML(normApp)}" title="${escapeHTML(appTooltip)}">
+      <i class="fas fa-cube" aria-hidden="true"></i> ${escapeHTML(rawApp)}
+    </button>` : "";
 
-    if (viewMode === "list") {
-      div.innerHTML = `
-        <div class="list-card-left">
-          ${imageHtml || '<div class="list-thumb-placeholder"><i class="fas fa-file-alt" aria-hidden="true"></i></div>'}
-        </div>
-        <div class="list-card-center">
-          <div class="list-card-heading">
-            <div class="list-author-line">
-              ${accountLinkHtml(post.author, 'post-author')}
-              ${authorRepHtml}
-            </div>
-            <div class="list-status-pills">
-              ${typeHtml}
-              ${riskHtml}
-              ${blacklistFlairHtml}
-            </div>
-          </div>
-          <h3 class="post-title">${titleHtml}</h3>
-          <p class="post-excerpt">${shortContent}</p>
-          <div class="list-card-details">
-            ${appHtml}
-            <div class="post-tags">${tagsHtml}</div>
-          </div>
-          ${domainChipsHtml}
-        </div>
-      `;
-    } else {
-      div.innerHTML = `
-        ${imageHtml}
-        <div class="post-card-header ${post.parent_author ? "parented" : ""}">
-          <div class="post-author-wrapper">
-            ${accountLinkHtml(post.author, 'post-author')}
+    div.classList.toggle("queue-has-image", Boolean(imageHtml));
+    div.innerHTML = `
+      ${imageHtml ? `<div class="queue-card-media">${imageHtml}</div>` : ""}
+      <div class="queue-card-content">
+        <div class="queue-card-identity">
+          <div class="queue-card-author">
+            ${accountLinkHtml(post.author, "post-author")}
             ${authorRepHtml}
+          </div>
+          <div class="queue-card-status">
+            ${typeHtml}
+            ${riskHtml}
             ${blacklistFlairHtml}
           </div>
-          ${typeHtml}
         </div>
-        <div class="post-card-body">
-          <h3 class="post-title">${titleHtml}</h3>
-          <p class="post-excerpt">${shortContent}</p>
-          <div class="post-tags">${tagsHtml}</div>
-          ${domainChipsHtml}
-          ${riskHtml}
+        <h3 class="post-title">${titleHtml}</h3>
+        <p class="post-excerpt">${shortContent}</p>
+        ${appHtml || tagsHtml || domainChipsHtml ? `<div class="queue-card-context">
           ${appHtml}
-        </div>
-      `;
-    }
-
-    div.insertAdjacentHTML("beforeend", `
-      <div class="post-card-footer">
+          ${tagsHtml ? `<div class="post-tags">${tagsHtml}</div>` : ""}
+          ${domainChipsHtml}
+        </div>` : ""}
+      </div>
+      <div class="post-card-footer queue-review-footer">
         <div class="post-card-meta">
-          <span class="post-date">
-            <i class="far fa-clock" aria-hidden="true"></i>
-            <span>Published</span> ${renderPublicationTime(post.created)}
+          <span class="post-date" title="Publication date">
+            <i class="far fa-clock" aria-hidden="true"></i>${renderPublicationTime(post.created)}
           </span>
-          <span class="post-payout-info">Pending payout <strong class="post-payout">${payoutLabel}</strong></span>
-          <span class="post-payout-info" title="Sum of pending payouts from this author's posts and comments available in the local cache for the last 7 days.">
-            Author pending (7d cache) <strong class="post-author-pending">${authorPendingPayout}</strong>
+          <span class="post-payout-info" title="Pending payout for this post">Pending <strong class="post-payout">${payoutLabel}</strong></span>
+          <span class="post-payout-info queue-author-payout" title="Sum of this author's pending payouts in the 7-day cache">
+            Author · 7d <strong class="post-author-pending">${authorPendingPayout}</strong>
           </span>
         </div>
         <div class="post-actions" role="group" aria-label="Post actions">
           <button type="button" class="btn-icon post-action-primary view-post">
             <i class="fas fa-eye" aria-hidden="true"></i> Details
           </button>
-          <button type="button" class="btn-icon copy-body-btn">
-            <i class="fas fa-copy" aria-hidden="true"></i> Copy text
-          </button>
-          <button type="button" class="btn-icon flag-post ${isFlagged ? "flagged" : ""}" data-id="${escapeHTML(post.id)}">
+          ${showFlag && post.id != null ? `<button type="button" class="btn-icon flag-post ${isFlagged ? "flagged" : ""}" data-id="${escapeHTML(post.id)}">
             <i class="fas fa-flag" aria-hidden="true"></i>
             <span class="flag-action-label">${isFlagged ? "Remove flag" : "Flag"}</span>
-          </button>
-          <button type="button" class="btn-icon mute-user-btn ${isMuted ? "muted" : ""}">
-            <i class="fas ${isMuted ? "fa-eye" : "fa-eye-slash"}" aria-hidden="true"></i>
-            <span class="mute-action-label">${isMuted ? "Show user" : "Hide user"}</span>
-          </button>
-          <button type="button" class="btn-icon downvote-post-btn">
-            <i class="fas fa-arrow-down" aria-hidden="true"></i> Downvote
-          </button>
-          <button type="button" class="btn-icon onchain-blacklist-btn">
-            <i class="fas fa-shield-virus" aria-hidden="true"></i> On-chain blacklist
-          </button>
+          </button>` : ""}
+          <details class="queue-post-actions" name="review-post-actions">
+            <summary class="btn-icon" title="More post actions"><i class="fas fa-ellipsis" aria-hidden="true"></i><span>More</span></summary>
+            <div class="queue-post-actions-panel">
+              <button type="button" class="btn-icon copy-body-btn"><i class="fas fa-copy" aria-hidden="true"></i> Copy text</button>
+              <button type="button" class="btn-icon mute-user-btn ${isMuted ? "muted" : ""}">
+                <i class="fas ${isMuted ? "fa-eye" : "fa-eye-slash"}" aria-hidden="true"></i>
+                <span class="mute-action-label">${isMuted ? "Show user" : "Hide user"}</span>
+              </button>
+              <button type="button" class="btn-icon downvote-post-btn"><i class="fas fa-arrow-down" aria-hidden="true"></i> Downvote</button>
+              <button type="button" class="btn-icon onchain-blacklist-btn"><i class="fas fa-shield-virus" aria-hidden="true"></i> On-chain blacklist</button>
+            </div>
+          </details>
         </div>
-      </div>
-    `);
+      </div>`;
+
+    const more = div.querySelector(".queue-post-actions");
+    more.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || !more.open) return;
+      event.stopPropagation();
+      more.open = false;
+      more.querySelector("summary").focus();
+    });
 
     const appBadge = div.querySelector(".post-app");
     if (appBadge && hasKnownApp) {

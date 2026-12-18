@@ -1,11 +1,29 @@
 // src/config.js
 
+function stored(key) {
+  try { return globalThis.localStorage?.getItem(key) ?? null; }
+  catch { return null; }
+}
+
+function savedJson(key) {
+  try { return JSON.parse(stored(key) ?? 'null'); }
+  catch { return null; }
+}
+
+const savedFlags = savedJson('flaggedPosts');
+const savedHiddenUsers = savedJson('mutedUsers');
+
 // Variáveis de Estado
 export let currentUser = null;
 export let allPosts = [];
 export let currentPage = 1;
 export let postsPerPage = 25;
-export let flaggedPosts = JSON.parse(localStorage.getItem("flaggedPosts") || "{}");
+export let flaggedPosts = Object.fromEntries(
+  savedFlags && typeof savedFlags === 'object' && !Array.isArray(savedFlags)
+    ? Object.entries(savedFlags).filter(([, flag]) => flag && typeof flag === 'object' && !Array.isArray(flag))
+    : [],
+);
+Object.setPrototypeOf(flaggedPosts, null);
 let postTypeFilter = 'all'; 
 let appFilter = 'all';
 let domainFilter = 'all';
@@ -22,7 +40,7 @@ export let moderationSettings = {
   payoutAlertThreshold: 100,
   theme: "light",
   postsPerPage: 25,
-  mutedUsers: JSON.parse(localStorage.getItem("mutedUsers") || "[]"),
+  mutedUsers: Array.isArray(savedHiddenUsers) ? savedHiddenUsers.filter(user => typeof user === "string") : [],
 };
 
 // Funções para alterar o estado (necessárias para reatribuir `let` exportadas)
@@ -87,7 +105,7 @@ export function getSortCriteria() {
 }
 
 // Modo de Visualização (Grid vs List)
-export let viewMode = localStorage.getItem('hive_posts_view_mode') || 'grid';
+export let viewMode = stored('hive_posts_view_mode') === 'list' ? 'list' : 'grid';
 
 export function setViewMode(newMode) {
     viewMode = newMode === 'list' ? 'list' : 'grid';
@@ -99,7 +117,7 @@ export function getViewMode() {
 }
 
 // Filtro de Blacklist On-Chain ('hide-blacklisted' | 'all' | 'only-blacklisted')
-export let blacklistFilter = localStorage.getItem('hive_mod_blacklist_filter') || 'hide-blacklisted';
+export let blacklistFilter = stored('hive_mod_blacklist_filter') || 'hide-blacklisted';
 
 export function setBlacklistFilter(newFilter) {
     blacklistFilter = newFilter;
@@ -111,7 +129,7 @@ export function getBlacklistFilter() {
 }
 
 // Filtro de Reputação Máxima (para ocultar autores com reputação acima de X e filtrar abusadores novos)
-const storedMaxRep = localStorage.getItem('hive_mod_max_rep_filter');
+const storedMaxRep = stored('hive_mod_max_rep_filter');
 export let maxReputationFilter = storedMaxRep !== null && storedMaxRep !== '' && !isNaN(parseInt(storedMaxRep, 10))
     ? parseInt(storedMaxRep, 10)
     : null;
@@ -136,7 +154,7 @@ export function getMaxReputationFilter() {
 }
 
 // Modo de Sincronização de Reputação ('hybrid_rpc' | 'hafsql')
-export let reputationSyncMode = localStorage.getItem('hive_mod_rep_sync_mode') || 'hybrid_rpc';
+export let reputationSyncMode = stored('hive_mod_rep_sync_mode') === 'hafsql' ? 'hafsql' : 'hybrid_rpc';
 
 export function setReputationSyncMode(newMode) {
     reputationSyncMode = newMode === 'hafsql' ? 'hafsql' : 'hybrid_rpc';

@@ -3,7 +3,7 @@ import { getBlacklistListMemberships, subscribeToBlacklistUpdates } from '../api
 import { accountLinkHtml } from '../ui/accountInvestigation.js';
 import { showPostDetail } from '../ui/modals.js';
 import { canDownvotePost, openBulkDownvoteModal, openDownvoteModal } from '../ui/downvoteModal.js';
-import { escapeHTML, formatPendingPayout, parseHiveDate, renderPublicationTime } from '../utils/helpers.js';
+import { escapeHTML, parseHiveDate, renderPublicationTime } from '../utils/helpers.js';
 import { payoutValue } from '../utils/statsCalculators.js';
 
 const PAGE_SIZE = 15;
@@ -12,6 +12,9 @@ let ranking = [];
 let page = 1;
 let indexedPosts;
 let memberships;
+
+const formatHbd = new Intl.NumberFormat(undefined, { minimumFractionDigits: 3, maximumFractionDigits: 3 });
+const asHbd = amount => formatHbd.format(amount) + ' HBD';
 
 export function initBlacklistRanking() {
   const updateFilters = () => {
@@ -30,6 +33,15 @@ export function initBlacklistRanking() {
       renderPage();
     });
   }
+  document.getElementById('blacklistRankingReset').addEventListener('click', () => {
+    for (const [id, value] of Object.entries({ Author: '', Period: '168', Content: 'posts', Source: '', Minimum: '' })) {
+      document.getElementById('blacklistRanking' + id).value = value;
+    }
+    updateFilters();
+  });
+  document.getElementById('blacklistRankingManage').addEventListener('click', () => {
+    document.getElementById('navBlacklistBtn')?.click();
+  });
   subscribeToBlacklistUpdates(() => {
     indexedPosts = undefined;
     refreshBlacklistRanking();
@@ -64,7 +76,7 @@ export function renderBlacklistRanking() {
     if (!lists || (source && !lists.has(source))) continue;
 
     const created = parseHiveDate(post.created).getTime();
-    if (created <= cutoff || created > now) continue;
+    if (!Number.isFinite(created) || created <= 0 || created <= cutoff || created > now) continue;
 
     let entry = authors.get(author);
     if (!entry) {
@@ -83,10 +95,11 @@ export function renderBlacklistRanking() {
   const count = ranking.length;
   document.getElementById('blacklistRankingSummary').textContent = count
     ? `${count.toLocaleString('en-US')} blacklisted ${count === 1 ? 'author' : 'authors'}`
-    : 'No blacklisted authors match these filters in the local cache.';
+    : 'No cached entries match';
   const totalMilliPayout = ranking.reduce((total, entry) => total + entry.totalMilliPayout, 0);
-  document.getElementById('blacklistRankingTotal').textContent = formatPendingPayout(totalMilliPayout / PAYOUT_SCALE, 3);
+  document.getElementById('blacklistRankingTotal').textContent = count ? asHbd(totalMilliPayout / PAYOUT_SCALE) : '—';
   document.getElementById('blacklistRankingResults').hidden = !count;
+  document.getElementById('blacklistRankingEmpty').hidden = count > 0;
   renderPage();
 }
 
@@ -129,7 +142,7 @@ function renderPage() {
         </div>
       </th>
       <td>${entry.posts.length.toLocaleString('en-US')}</td>
-      <td><strong>${formatPendingPayout(entry.totalMilliPayout / PAYOUT_SCALE, 3)}</strong></td>`;
+      <td><strong>${asHbd(entry.totalMilliPayout / PAYOUT_SCALE)}</strong></td>`;
     const details = document.createElement('tr');
     details.id = `blacklistRankingDetails-${rank}`;
     details.hidden = true;
@@ -141,6 +154,7 @@ function renderPage() {
       if (!cell.firstChild) renderAuthorContent(cell, sortedPosts);
       details.hidden = !details.hidden;
       button.setAttribute('aria-expanded', String(!details.hidden));
+      button.textContent = details.hidden ? 'Details' : 'Hide details';
     });
     const bulkButton = row.querySelector('.blacklist-ranking-bulk');
     bulkButton.disabled = !sortedPosts.some(({ post }) => canDownvotePost(post));
@@ -165,7 +179,7 @@ function renderAuthorContent(cell, entries) {
           <button type="button" class="blacklist-ranking-button blacklist-ranking-downvote">Downvote</button>
         </div>
       </div>
-      <strong>${formatPendingPayout(post.pending_payout_value, 3)}</strong>`;
+      <strong>${asHbd(payoutValue(post))}</strong>`;
     item.querySelector('.blacklist-ranking-post').addEventListener('click', () => showPostDetail(post));
     const downvote = item.querySelector('.blacklist-ranking-downvote');
     downvote.disabled = !canDownvotePost(post);

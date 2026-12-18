@@ -9,61 +9,71 @@
     <meta property="og:description" content="Dashboard for monitoring, analyzing, and moderating Hive blockchain posts and comments with risk analysis and statistics" />
     <link rel="stylesheet" href="style.css" />
     <link rel="stylesheet" href="src/workspace.css" />
+    <link rel="stylesheet" href="src/ux-foundation.css" />
+    <link rel="stylesheet" href="src/ux-dialogs.css" />
+    <link rel="stylesheet" href="src/ux-actions.css" />
+    <link rel="stylesheet" href="src/ux-account.css" />
+    <link rel="stylesheet" href="src/ux-cache.css" />
+    <link rel="stylesheet" href="src/ux-queue.css" />
+    <link rel="stylesheet" href="src/ux-insights.css" />
   </head>
   <body>
     <a class="skip-workspace" href="#workspace-main">Skip to workspace</a>
-    <!-- Sistema de Login com Hive Keychain -->
-    <div id="loginModal" class="modal hidden">
-      <div class="modal-content" style="max-width: 480px;">
-        <div class="modal-header" style="padding-bottom: 0.5rem; margin-bottom: 1rem; border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center;">
-          <h2 style="margin: 0; font-size: 1.25rem;"><i class="fas fa-key" style="color: var(--primary-color);"></i> Hive Keychain Authentication</h2>
-          <span class="close-modal" id="closeLoginModalBtn" title="Close">&times;</span>
-        </div>
-
-        <div id="keychainStatusInfo" class="keychain-status-box"></div>
-
-        <div class="login-keychain-card">
-          <div class="form-group">
-            <label for="keychainUsername"><i class="fas fa-at"></i> Hive Username</label>
-            <input
-              type="text"
-              id="keychainUsername"
-              placeholder="e.g. hive_username"
-              class="form-input"
-              autocomplete="username"
-            />
+    <!-- Connect to the workspace -->
+    <div id="loginModal" class="modal ui-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="loginDialogTitle">
+      <div class="modal-content ui-dialog-panel">
+        <div class="modal-header ui-dialog-header">
+          <div class="ui-dialog-title-wrap">
+            <span class="ui-dialog-icon" aria-hidden="true"><i class="fas fa-key"></i></span>
+            <div>
+              <p class="ui-dialog-kicker">Account access</p>
+              <h2 id="loginDialogTitle">Connect to Hive</h2>
+              <p>Use Keychain for signed actions, or browse the cache as a guest.</p>
+            </div>
           </div>
-          <button id="btnSubmitKeychain" class="btn-primary btn-full-width" style="padding: 0.75rem; font-size: 1rem; font-weight: 600;">
-            <i class="fas fa-shield-alt"></i> Sign in with Hive Keychain
-          </button>
+          <button type="button" class="close-modal ui-dialog-close" id="closeLoginModalBtn" aria-label="Close connect dialog">×</button>
         </div>
 
-        <div class="login-divider"><span>OR</span></div>
+        <div class="modal-body ui-dialog-body">
+          <div id="keychainStatusInfo" class="ui-dialog-status" role="status">
+            <i class="fas fa-circle-notch" aria-hidden="true"></i>
+            <span>Checking for the Hive Keychain extension…</span>
+          </div>
 
-        <div class="login-secondary-actions">
-          <button id="guestLoginBtn" class="btn-action btn-full-width" style="margin-bottom: 8px;">
-            <i class="fas fa-eye"></i> Continue as Guest (Read Only)
-          </button>
-          
-          <button id="manualLogin" class="btn-link-action">
-            <i class="fas fa-terminal"></i> Alternative Manual Login
-          </button>
+          <form id="keychainLoginForm" class="ui-dialog-card ui-login-form">
+            <label class="ui-dialog-field" for="keychainUsername">
+              <span>Hive username</span>
+              <input type="text" id="keychainUsername" placeholder="your-account" class="form-input"
+                autocomplete="username" autocapitalize="none" spellcheck="false" required data-modal-initial-focus />
+            </label>
+            <button type="submit" id="btnSubmitKeychain" class="ui-dialog-btn ui-dialog-primary">
+              <i class="fas fa-shield-halved" aria-hidden="true"></i><span>Sign in with Keychain</span>
+            </button>
+            <p class="ui-dialog-help">Sign-in requests a message signature. It does not broadcast a transaction.</p>
+          </form>
 
-          <div id="manualLoginForm" class="hidden" style="margin-top: 10px; background: #f9fafb; padding: 10px; border-radius: 6px; border: 1px solid var(--border-color);">
-            <input
-              type="text"
-              id="username"
-              placeholder="Manual username"
-              class="form-input"
-              style="margin-bottom: 8px;"
-            />
-            <button id="submitManualLogin" class="btn-secondary btn-full-width">Sign in as Moderator</button>
+          <div class="ui-login-alternative">
+            <button type="button" id="manualLogin" class="ui-dialog-btn ui-dialog-quiet" aria-expanded="false" aria-controls="manualLoginForm">
+              <i class="fas fa-sliders" aria-hidden="true"></i> Use a local profile
+            </button>
+            <form id="manualLoginForm" class="ui-dialog-card ui-login-form hidden">
+              <p class="ui-dialog-help">A local profile identifies you in this browser. It does not verify Hive ownership or authorize signing.</p>
+              <label class="ui-dialog-field" for="username">
+                <span>Hive username</span>
+                <input type="text" id="username" placeholder="your-account" class="form-input"
+                  autocomplete="username" autocapitalize="none" spellcheck="false" required />
+              </label>
+              <button type="submit" id="submitManualLogin" class="ui-dialog-btn">Use profile on this device</button>
+            </form>
           </div>
         </div>
 
-        <p class="note" style="margin-top: 1rem; font-size: 0.8rem; color: #6b7280; text-align: center;">
-          * Hive Keychain signing is secure and never exposes your private key.
-        </p>
+        <div class="modal-footer ui-dialog-footer">
+          <button type="button" id="guestLoginBtn" class="ui-dialog-btn ui-dialog-wide">
+            <i class="fas fa-eye" aria-hidden="true"></i> Continue as guest
+            <span class="ui-dialog-tag">Read only</span>
+          </button>
+        </div>
       </div>
     </div>
 
@@ -176,7 +186,7 @@
               <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
               <path d="m15.4 15.4 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
             </svg>
-            <input type="search" id="searchInput" aria-label="Search cached content" placeholder="Search cached content…" />
+            <input type="search" id="searchInput" aria-keyshortcuts="Control+k Meta+k" aria-label="Search cached content" placeholder="Search cached content…" />
             <select id="searchFilter" aria-label="Search field">
               <option value="all">All fields</option>
               <option value="author">Author</option>
@@ -187,7 +197,7 @@
             </select>
           </div>
           <div class="toolbar-actions">
-            <button type="button" id="syncRpcBtn" class="btn-action workspace-sync" title="Sync the latest posts directly through Hive RPC">
+            <button type="button" id="syncRpcBtn" class="btn-action workspace-sync" data-cache-action-title="Sync the latest posts directly through Hive RPC" title="Sync the latest posts directly through Hive RPC" disabled>
               <i class="fas fa-bolt" aria-hidden="true"></i> Sync latest
             </button>
             <button type="button" id="refreshBtn" class="btn-action workspace-quiet" title="Reload posts from cache">
@@ -197,30 +207,30 @@
               <summary class="workspace-quiet">Cache tools</summary>
               <div class="workspace-actions-panel">
                 <p class="workspace-menu-label">Data &amp; moderation</p>
-                <button type="button" id="syncBlockchainBtn" class="btn-action" title="Download the last seven days of Hive posts and comments from HAFSQL">
+                <button type="button" id="syncBlockchainBtn" class="btn-action" data-cache-action-title="Rebuild the last seven days of Hive posts and comments from HAFSQL" title="Rebuild the last seven days of Hive posts and comments from HAFSQL" disabled>
                   <i class="fas fa-cloud-download-alt" aria-hidden="true"></i> Sync 7 days (HAFSQL)
                 </button>
-                <button type="button" id="hybridSyncBtn" class="btn-action" title="Open hybrid sync and reputation cache settings">
-                  <i class="fas fa-layer-group" aria-hidden="true"></i> Hybrid sync
+                <button type="button" id="hybridSyncBtn" class="btn-action" title="Open cache status and reputation tools" aria-haspopup="dialog">
+                  <i class="fas fa-layer-group" aria-hidden="true"></i> Cache center
                 </button>
                 <button type="button" id="cacheStatsBtn" class="btn-action"><i class="fas fa-chart-bar" aria-hidden="true"></i> Cache statistics</button>
                 <button type="button" id="mutedUsersBtn" class="btn-action" title="Manage hidden users">
                   <i class="fas fa-eye-slash" aria-hidden="true"></i> Hidden users
                 </button>
-                <button type="button" id="clearCacheBtn" class="btn-action btn-danger">
-                  <i class="fas fa-trash" aria-hidden="true"></i> Clear cache
+                <button type="button" id="clearCacheBtn" class="btn-action btn-danger" title="Reset local flags, hidden users, and moderation settings">
+                  <i class="fas fa-trash" aria-hidden="true"></i> Reset local workspace…
                 </button>
               </div>
             </details>
           </div>
         </div>
         <!-- Section: Recent Posts -->
-        <section id="posts-section" class="content-section active">
+        <section id="posts-section" class="content-section active queue-surface">
           <div class="section-header queue-heading">
             <div>
               <p class="section-kicker"><span aria-hidden="true"></span> Content watch</p>
               <h2>Recent Posts</h2>
-              <p class="section-description">Review recent Hive posts and comments from your cache.</p>
+              <p class="section-description">Review recent posts and comments in your local cache.</p>
             </div>
             <button type="button" id="btnHeaderBlacklistSync" class="btn-blacklist-pill" title="Sync and view on-chain blacklist" aria-label="Sync and view on-chain blacklist">
               <i class="fas fa-shield-virus" aria-hidden="true"></i>
@@ -240,7 +250,7 @@
 
               <label class="queue-field" for="postTypeFilter"><span>Content</span>
               <select id="postTypeFilter">
-                <option value="all">All Posts</option>
+                <option value="all">Posts and comments</option>
                 <option value="only-posts">Original Posts Only</option>
                 <option value="only-comments">Comments Only</option>
               </select></label>
@@ -265,7 +275,7 @@
             </div>
 
             <details class="queue-extra-filters">
-              <summary>More filters <span>App, links, blacklist, reputation</span></summary>
+              <summary>More filters <span>App, links, blacklist, reputation</span><span id="queueActiveFilters" class="queue-filter-count" hidden></span></summary>
               <div class="queue-extra-fields">
               <label class="queue-field" for="appFilter"><span>App</span>
               <select id="appFilter" title="Filter by app">
@@ -317,58 +327,116 @@
           </div>
 
           <div class="loading" id="loadingPosts" role="status">
-            <i class="fas fa-spinner fa-spin"></i> Loading posts...
+            <i class="fas fa-spinner fa-spin" aria-hidden="true"></i> Loading cached content…
           </div>
         </section>
 
         <!-- Section: Post Rankings -->
-        <section id="ranking-posts-section" class="content-section">
-          <div class="section-header">
-            <h2><i class="fas fa-trophy"></i> Top Authors by Post Count</h2>
-            <div class="time-filter">
-              <select id="rankingTimeFilter">
-                <option value="24">Last 24 Hours</option>
-                <option value="72">Last 72 Hours</option>
-                <option value="168" selected>Last 7 Days</option>
-                <option value="720">Last 30 Days</option>
-              </select>
+        <section id="ranking-posts-section" class="content-section insights-view" aria-labelledby="rankPostsHeading">
+          <header class="section-header insights-header">
+            <div>
+              <div class="insights-kicker"><span></span> Local analytics / Author activity</div>
+              <h2 id="rankPostsHeading">Post rankings</h2>
+              <p>See which authors published the most posts and comments in your cache.</p>
             </div>
+            <label class="insights-control" for="rankingTimeFilter">
+              <span>Time window</span>
+              <select id="rankingTimeFilter">
+                <option value="24">Last 24 hours</option>
+                <option value="72">Last 3 days</option>
+                <option value="168" selected>Last 7 days</option>
+                <option value="720">Last 30 days</option>
+              </select>
+            </label>
+          </header>
+          <div class="insights-ranking-card">
+            <div class="insights-ranking-toolbar">
+              <span class="insights-source"><i class="fas fa-database" aria-hidden="true"></i> Local cache</span>
+              <p id="rankPostsSummary" role="status">Loading cached entries…</p>
+            </div>
+            <ol class="ranking-container insights-ranking-list" id="rankingPostsContainer" aria-label="Post rankings"></ol>
+            <div class="insights-empty" id="rankPostsEmpty" hidden>
+              <i class="fas fa-chart-simple" aria-hidden="true"></i>
+              <strong>No entries in this window</strong>
+              <p>Try a longer period, or use Cache tools to load more data when your connection allows it.</p>
+            </div>
+            <nav class="insights-pagination" id="rankPostsPagination" aria-label="Post rankings pages" hidden>
+              <button type="button" id="rankPostsPrevious" class="insights-button">
+                <i class="fas fa-chevron-left" aria-hidden="true"></i> Previous
+              </button>
+              <span id="rankPostsPage"></span>
+              <button type="button" id="rankPostsNext" class="insights-button">
+                Next <i class="fas fa-chevron-right" aria-hidden="true"></i>
+              </button>
+            </nav>
           </div>
-          <div class="ranking-container" id="rankingPostsContainer">
-            <!-- Rankings will load here -->
-          </div>
+          <p class="insights-footnote">Only entries present in this cache are ranked. A longer window does not fetch more data.</p>
         </section>
 
         <!-- Section: Payout Rankings -->
-        <section id="ranking-payout-section" class="content-section">
-          <div class="section-header">
-            <h2>
-              <i class="fas fa-money-bill-wave"></i> Pending Payout Rankings
-            </h2>
-            <div class="time-filter">
-              <select id="payoutTimeFilter">
-                <option value="24">Last 24 Hours</option>
-                <option value="72">Last 72 Hours</option>
-                <option value="168" selected>Last 7 Days</option>
-                <option value="720">Last 30 Days</option>
-              </select>
+        <section id="ranking-payout-section" class="content-section insights-view" aria-labelledby="rankPayoutHeading">
+          <header class="section-header insights-header">
+            <div>
+              <div class="insights-kicker"><span></span> Local analytics / Pending rewards</div>
+              <h2 id="rankPayoutHeading">Payout rankings</h2>
+              <p>Compare estimated pending rewards. These totals are not paid balances.</p>
             </div>
+            <label class="insights-control" for="payoutTimeFilter">
+              <span>Time window</span>
+              <select id="payoutTimeFilter">
+                <option value="24">Last 24 hours</option>
+                <option value="72">Last 3 days</option>
+                <option value="168" selected>Last 7 days</option>
+                <option value="720">Last 30 days</option>
+              </select>
+            </label>
+          </header>
+          <div class="insights-ranking-card">
+            <div class="insights-ranking-toolbar">
+              <span class="insights-source"><i class="fas fa-database" aria-hidden="true"></i> Local cache</span>
+              <p id="rankPayoutSummary" role="status">Loading cached entries…</p>
+            </div>
+            <ol class="ranking-container insights-ranking-list" id="rankingPayoutContainer" aria-label="Payout rankings"></ol>
+            <div class="insights-empty" id="rankPayoutEmpty" hidden>
+              <i class="fas fa-chart-simple" aria-hidden="true"></i>
+              <strong>No entries in this window</strong>
+              <p>Try a longer period, or use Cache tools to load more data when your connection allows it.</p>
+            </div>
+            <nav class="insights-pagination" id="rankPayoutPagination" aria-label="Payout rankings pages" hidden>
+              <button type="button" id="rankPayoutPrevious" class="insights-button">
+                <i class="fas fa-chevron-left" aria-hidden="true"></i> Previous
+              </button>
+              <span id="rankPayoutPage"></span>
+              <button type="button" id="rankPayoutNext" class="insights-button">
+                Next <i class="fas fa-chevron-right" aria-hidden="true"></i>
+              </button>
+            </nav>
           </div>
-          <p class="stats-card-note">Totals use the data in your local cache. Use Sync 7 Days (HAFSQL) to fill the seven-day window.</p>
-          <div class="ranking-container" id="rankingPayoutContainer">
-            <!-- Payout rankings will load here -->
-          </div>
+          <p class="insights-footnote">Only entries present in this cache are ranked. A longer window does not fetch more data.</p>
         </section>
 
         <!-- Section: Moderation -->
-        <section id="moderation-section" class="content-section">
-          <div class="section-header">
-            <h2><i class="fas fa-user-shield"></i> Moderation Dashboard</h2>
-          </div>
+        <section id="moderation-section" class="content-section insights-view" aria-labelledby="insightsModerationHeading">
+          <header class="section-header insights-header">
+            <div>
+              <div class="insights-kicker"><span></span> Review / On-chain lists</div>
+              <h2 id="insightsModerationHeading">Moderation</h2>
+              <p>Find cached activity from accounts on monitored lists. Review the evidence before deciding what to do.</p>
+            </div>
+            <button type="button" id="blacklistRankingManage" class="insights-button">
+              <i class="fas fa-list-check" aria-hidden="true"></i> Manage lists
+            </button>
+          </header>
 
           <section class="blacklist-ranking" aria-labelledby="blacklistRankingTitle">
-            <h3 id="blacklistRankingTitle">Blacklisted Authors by Pending Payout</h3>
-            <p class="stats-card-note">Totals reflect the selected content in your local cache. Use Sync 7 Days (HAFSQL) to refresh it.</p>
+            <div class="insights-block-header">
+              <div>
+                <span class="insights-source"><i class="fas fa-database" aria-hidden="true"></i> Local cache</span>
+                <h3 id="blacklistRankingTitle">Blacklisted authors by pending payout</h3>
+                <p>Totals include only matching cached entries. Amounts are pending estimates in HBD.</p>
+              </div>
+              <button type="button" id="blacklistRankingReset" class="insights-button">Reset filters</button>
+            </div>
             <div class="blacklist-ranking-filters">
               <label>Author
                 <input id="blacklistRankingAuthor" type="search" placeholder="@username" autocomplete="off" />
@@ -393,22 +461,27 @@
                   <option value="">All active on-chain lists</option>
                 </select>
               </label>
-              <label>Min. pending payout
-                <input id="blacklistRankingMinimum" type="number" min="0" step="0.001" placeholder="$0.000" />
+              <label>Min. pending (HBD)
+                <input id="blacklistRankingMinimum" type="number" min="0" step="0.001" placeholder="0.000" />
               </label>
             </div>
             <div class="blacklist-ranking-summary">
-              <p id="blacklistRankingSummary" role="status"></p>
-              <p>Total pending payout <strong id="blacklistRankingTotal">$0.000</strong></p>
+              <p id="blacklistRankingSummary" role="status">Loading cached entries…</p>
+              <p>Total pending <strong id="blacklistRankingTotal">—</strong></p>
             </div>
-            <div class="moderation-table-container" id="blacklistRankingResults">
+            <div class="insights-empty" id="blacklistRankingEmpty" hidden>
+              <i class="fas fa-user-shield" aria-hidden="true"></i>
+              <strong>No matches to review</strong>
+              <p>Try changing the filters, or open Manage lists to check the monitored accounts.</p>
+            </div>
+            <div class="moderation-table-container" id="blacklistRankingResults" hidden>
               <table class="moderation-table blacklist-ranking-table" aria-labelledby="blacklistRankingTitle">
                 <thead>
                   <tr>
                     <th scope="col">Rank</th>
                     <th scope="col">Author</th>
                     <th scope="col">Items</th>
-                    <th scope="col" aria-sort="descending">Pending payout</th>
+                    <th scope="col" aria-sort="descending">Pending HBD</th>
                   </tr>
                 </thead>
                 <tbody id="blacklistRankingBody"></tbody>
@@ -423,165 +496,137 @@
         </section>
 
         <!-- Section: Flagged -->
-        <section id="flagged-section" class="content-section">
-          <div class="section-header">
-            <h2><i class="fas fa-flag"></i> Flagged Posts</h2>
-            <div class="flag-actions">
-              <button id="clearFlagsBtn" class="btn-action">
-                <i class="fas fa-check-circle"></i> Clear Flags
+        <section id="flagged-section" class="content-section queue-surface">
+          <div class="section-header queue-heading">
+            <div>
+              <p class="section-kicker"><span aria-hidden="true"></span> Review queue</p>
+              <h2>Flagged Posts</h2>
+              <p class="section-description">Follow up on posts marked in this browser. Local flags do not affect Hive.</p>
+            </div>
+            <div class="queue-header-actions">
+              <button type="button" id="exportFlagsBtn" class="btn-action" disabled>
+                <i class="fas fa-download" aria-hidden="true"></i> Export flags
               </button>
-              <button id="exportFlagsBtn" class="btn-action">
-                <i class="fas fa-download"></i> Export
+              <button type="button" id="clearFlagsBtn" class="btn-action queue-danger" aria-controls="flagClearConfirm" aria-expanded="false" disabled>
+                <i class="fas fa-eraser" aria-hidden="true"></i> Clear all
               </button>
             </div>
           </div>
-
-          <!-- Top pagination -->
-          <div id="flaggedPaginationTop" class="pagination"></div>
-
-          <!-- Container dos posts sinalizados -->
-          <div class="flagged-container" id="flaggedContainer">
-            <!-- Flagged posts will load here -->
+          <div id="flagClearConfirm" class="queue-confirm" hidden>
+            <p><strong>Clear every local flag?</strong><br />This only changes this browser. It cannot be undone.</p>
+            <div class="queue-header-actions">
+              <button type="button" id="cancelClearFlags" class="btn-action">Cancel</button>
+              <button type="button" id="confirmClearFlags" class="btn-action queue-danger">Clear flags</button>
+            </div>
           </div>
-
-          <!-- Container da paginação -->
-          <div id="flaggedPagination" class="pagination">
-            <!-- Page buttons are generated dynamically -->
+          <div class="queue-results">
+            <p id="flaggedResultsSummary" class="post-results-summary" role="status"></p>
+            <div id="flaggedPaginationTop" class="pagination" role="group" aria-label="Flagged post pages"></div>
           </div>
+          <div class="flagged-container" id="flaggedContainer"></div>
+          <div id="flaggedPagination" class="pagination" role="group" aria-label="Flagged post pages"></div>
         </section>
 
         <!-- Section: Advanced Search -->
-        <section id="search-section" class="content-section">
-          <div class="section-header">
-            <h2><i class="fas fa-search"></i> Advanced Search</h2>
+        <section id="search-section" class="content-section queue-surface">
+          <div class="section-header queue-heading">
+            <div>
+              <p class="section-kicker"><span aria-hidden="true"></span> Cache explorer</p>
+              <h2>Advanced Search</h2>
+              <p class="section-description">Combine filters to find posts and comments already in the cache.</p>
+            </div>
           </div>
 
-          <div class="advanced-search">
-            <div class="search-form">
-              <div class="form-row">
-                <div class="form-group">
-                  <label for="searchAuthor">Author</label>
-                  <input
-                    type="text"
-                    id="searchAuthor"
-                    placeholder="ex: author123"
-                  />
+          <div class="queue-search-layout">
+            <form class="queue-search-form" id="advancedSearchForm">
+              <fieldset>
+                <legend>What are you looking for?</legend>
+                <div class="queue-search-fields">
+                  <label class="queue-field">Author<input type="search" id="searchAuthor" placeholder="e.g. hive-account" /></label>
+                  <label class="queue-field">Title<input type="search" id="searchTitle" placeholder="Words in the title" /></label>
+                  <label class="queue-field">Tags<input type="search" id="searchTags" placeholder="e.g. hive, blog" aria-describedby="queueTagsHelp" /><small id="queueTagsHelp">Match any tag, separated by commas.</small></label>
+                  <label class="queue-field">App<input type="search" id="searchApp" placeholder="e.g. peakd" /></label>
+                  <label class="queue-field queue-search-wide">Post text<input type="search" id="searchContent" placeholder="A phrase from the body" aria-describedby="queueContentHelp" /><small id="queueContentHelp">Use * between words to allow text in between.</small></label>
                 </div>
-                <div class="form-group">
-                  <label for="searchTitle">Title</label>
-                  <input
-                    type="text"
-                    id="searchTitle"
-                    placeholder="Words in title"
-                  />
+              </fieldset>
+              <fieldset>
+                <legend>Time and payout</legend>
+                <div class="queue-search-fields queue-search-time">
+                  <label class="queue-field">From<input type="datetime-local" id="searchDateFrom" /></label>
+                  <label class="queue-field">Through<input type="datetime-local" id="searchDateTo" /></label>
+                  <label class="queue-field">Minimum payout<input type="number" id="searchMinPayout" placeholder="0" min="0" step="0.001" /></label>
                 </div>
-                <div class="form-group">
-                  <label for="searchTags">Tags</label>
-                  <input
-                    type="text"
-                    id="searchTags"
-                    placeholder="hive, blog, crypto"
-                  />
-                </div>
-                <div class="form-group">
-                  <label for="searchApp">App</label>
-                  <input
-                    type="text"
-                    id="searchApp"
-                    placeholder="ex: peakd, ecency, leothreads"
-                  />
+              </fieldset>
+              <p id="advancedSearchError" class="queue-form-error" role="alert" hidden></p>
+              <div class="queue-search-actions">
+                <button type="reset" class="btn-action">Reset fields</button>
+                <button type="submit" id="performAdvancedSearch" class="btn-primary"><i class="fas fa-search" aria-hidden="true"></i> Run search</button>
+              </div>
+            </form>
+            <div id="advancedSearchResults" class="queue-search-results">
+              <p id="advancedSearchStatus" class="post-results-summary" role="status"></p>
+              <div id="advancedSearchEntries">
+                <div class="queue-empty">
+                  <i class="fas fa-search" aria-hidden="true"></i>
+                  <h3>Ready to search</h3>
+                  <p>Use one or more filters, or run the search with blank fields to see the whole cache.</p>
                 </div>
               </div>
-
-              <div class="form-row">
-                <div class="form-group">
-                  <label for="searchDateFrom">Start Date</label>
-                  <input type="datetime-local" id="searchDateFrom" />
-                </div>
-                <div class="form-group">
-                  <label for="searchDateTo">End Date</label>
-                  <input type="datetime-local" id="searchDateTo" />
-                </div>
-                <div class="form-group">
-                  <label for="searchMinPayout">Minimum Payout</label>
-                  <input
-                    type="number"
-                    id="searchMinPayout"
-                    placeholder="0"
-                    min="0"
-                    step="0.001"
-                  />
-                </div>
-              </div>
-
-              <div class="form-row">
-                <div class="form-group full-width">
-                  <label for="searchContent">Content (regex supported)</label>
-                  <input
-                    type="text"
-                    id="searchContent"
-                    placeholder="Regular expression or text"
-                  />
-                </div>
-              </div>
-
-              <button id="performAdvancedSearch" class="btn-primary btn-large">
-                <i class="fas fa-search"></i> Run Search
-              </button>
-            </div>
-
-            <div class="search-results" id="advancedSearchResults">
-              <!-- Advanced search results -->
             </div>
           </div>
         </section>
 
         <!-- Section: Statistics -->
-        <section id="stats-section" class="content-section">
-          <div class="section-header">
-            <h2><i class="fas fa-chart-pie"></i> Statistics</h2>
-            <div class="time-filter">
-              <label for="statsTimeFilter">Period (UTC)</label>
+        <section id="stats-section" class="content-section insights-view" aria-labelledby="insightsStatsHeading">
+          <header class="section-header insights-header">
+            <div>
+              <div class="insights-kicker"><span></span> Insights / Network and cache</div>
+              <h2 id="insightsStatsHeading">Statistics</h2>
+              <p>Compare network activity from Hive with the moderation data available in this dashboard.</p>
+            </div>
+            <label class="insights-control" for="statsTimeFilter">
+              <span>Chart period (UTC)</span>
               <select id="statsTimeFilter">
                 <option value="24">Today</option>
                 <option value="168" selected>Last 7 Days</option>
                 <option value="720">Last 30 Days</option>
               </select>
-            </div>
-          </div>
+            </label>
+          </header>
 
           <section class="haf-stats-panel" aria-labelledby="hafStatsHeading">
             <div class="haf-stats-header">
               <div>
-                <h3 id="hafStatsHeading"><i class="fas fa-globe"></i> Hive Network Insights</h3>
-                <p>Network activity for the selected period. Hive Power shows the current snapshot.</p>
+                <span class="insights-source"><i class="fas fa-globe" aria-hidden="true"></i> Hive HAF Stats API</span>
+                <h3 id="hafStatsHeading">Hive network</h3>
+                <p>Network activity for the chart period. Hive Power uses a current snapshot.</p>
               </div>
               <div class="haf-stats-controls">
-                <span id="hafStatsStatus" class="haf-stats-status" role="status">Waiting for Statistics</span>
+                <span id="hafStatsStatus" class="haf-stats-status" role="status">Waiting for network data</span>
                 <button type="button" id="refreshHafStatsBtn" class="btn-action">
-                  <i class="fas fa-sync-alt"></i> Refresh Network Data
+                  <i class="fas fa-rotate" aria-hidden="true"></i> Refresh network
                 </button>
               </div>
             </div>
 
             <div class="haf-stats-kpis">
               <article class="haf-kpi-card">
-                <span>Daily Active Users</span>
+                <span>Active accounts</span>
                 <strong id="hafDauValue">—</strong>
-                <small id="hafDauCaption">Latest available day</small>
+                <small id="hafDauCaption">Latest available UTC day</small>
               </article>
               <article class="haf-kpi-card">
-                <span>Posts in Period</span>
+                <span>Posts</span>
                 <strong id="hafPostsValue">—</strong>
-                <small>Network-wide</small>
+                <small>Selected UTC period</small>
               </article>
               <article class="haf-kpi-card">
-                <span>Comments in Period</span>
+                <span>Comments</span>
                 <strong id="hafCommentsValue">—</strong>
-                <small>Network-wide</small>
+                <small>Selected UTC period</small>
               </article>
               <article class="haf-kpi-card">
-                <span>Average Votes per Post</span>
+                <span>Votes per post</span>
                 <strong id="hafVotesPerPostValue">—</strong>
                 <small id="hafEngagementCaption">For posts created in the selected period</small>
               </article>
@@ -590,7 +635,7 @@
             <div class="haf-stats-grid">
               <article class="haf-chart-card has-chart">
                 <div class="haf-chart-heading">
-                  <h4><i class="fas fa-users"></i> Daily Active Users</h4>
+                  <h4><i class="fas fa-users" aria-hidden="true"></i> Daily Active Users</h4>
                   <label class="haf-dau-filter" for="hafDauOperationType">
                     <span>Operation type</span>
                     <select id="hafDauOperationType" class="form-input">
@@ -603,27 +648,31 @@
                     </select>
                   </label>
                 </div>
-                <div class="haf-chart-canvas"><canvas id="hafDauChart"></canvas></div>
+                <div class="haf-chart-canvas"><canvas id="hafDauChart" role="img" aria-label="Active accounts by UTC day"></canvas></div>
                 <p id="hafDauChartStatus" class="stats-card-status" role="status"></p>
+                <details id="hafDauChartValues" class="insights-chart-values" hidden><summary>View chart data</summary><div></div></details>
               </article>
               <article class="haf-chart-card has-chart">
-                <h4><i class="fas fa-pen-to-square"></i> Posts and Comments</h4>
-                <div class="haf-chart-canvas"><canvas id="hafContentChart"></canvas></div>
+                <h4><i class="fas fa-pen-to-square" aria-hidden="true"></i> Posts and Comments</h4>
+                <div class="haf-chart-canvas"><canvas id="hafContentChart" role="img" aria-label="Posts and comments by UTC day"></canvas></div>
                 <p id="hafContentChartStatus" class="stats-card-status" role="status"></p>
+                <details id="hafContentChartValues" class="insights-chart-values" hidden><summary>View chart data</summary><div></div></details>
               </article>
               <article class="haf-chart-card has-chart">
-                <h4><i class="fas fa-chart-line"></i> Vote Activity</h4>
-                <div class="haf-chart-canvas"><canvas id="hafVotesChart"></canvas></div>
+                <h4><i class="fas fa-chart-line" aria-hidden="true"></i> Vote Activity</h4>
+                <div class="haf-chart-canvas"><canvas id="hafVotesChart" role="img" aria-label="Total votes, upvotes and downvotes by UTC day"></canvas></div>
                 <p id="hafVotesChartStatus" class="stats-card-status" role="status"></p>
+                <details id="hafVotesChartValues" class="insights-chart-values" hidden><summary>View chart data</summary><div></div></details>
               </article>
               <article class="haf-chart-card has-chart">
-                <h4><i class="fas fa-comments"></i> Posts Without Engagement</h4>
-                <div class="haf-chart-canvas"><canvas id="hafEngagementChart"></canvas></div>
+                <h4><i class="fas fa-comments" aria-hidden="true"></i> Posts Without Engagement</h4>
+                <div class="haf-chart-canvas"><canvas id="hafEngagementChart" role="img" aria-label="Share of posts without votes or replies by UTC day"></canvas></div>
                 <p id="hafEngagementChartStatus" class="stats-card-status" role="status"></p>
+                <details id="hafEngagementChartValues" class="insights-chart-values" hidden><summary>View chart data</summary><div></div></details>
                 <p class="stats-card-note">Recent posts have had less time to receive votes and replies.</p>
               </article>
               <article class="haf-chart-card haf-governance-card">
-                <h4><i class="fas fa-scale-balanced"></i> Hive Power Concentration</h4>
+                <h4><i class="fas fa-scale-balanced" aria-hidden="true"></i> Hive Power Concentration</h4>
                 <p id="hafGovernanceStatus" class="stats-card-status" role="status"></p>
                 <dl>
                   <div><dt>Stake inequality (Gini)</dt><dd id="hafGiniValue">—</dd></div>
@@ -635,10 +684,10 @@
                 </dl>
               </article>
               <article class="haf-chart-card haf-leaderboard-card">
-                <h4><i class="fas fa-ranking-star"></i> Most Active Accounts</h4>
+                <h4><i class="fas fa-ranking-star" aria-hidden="true"></i> Most Active Accounts</h4>
                 <p id="hafAccountsStatus" class="stats-card-status" role="status"></p>
                 <div class="haf-table-scroll">
-                  <table class="haf-accounts-table">
+                  <table class="haf-accounts-table" aria-label="Most active Hive accounts">
                     <thead><tr><th scope="col">Rank</th><th scope="col">Account</th><th scope="col">Signed operations</th></tr></thead>
                     <tbody id="hafTopAccountsBody"></tbody>
                   </table>
@@ -651,147 +700,153 @@
             </p>
           </section>
 
-          <h3 class="stats-group-title">Local Cache and Moderation</h3>
-          <div class="stats-grid">
-            <div class="stat-chart">
-              <h3><i class="fas fa-chart-bar"></i> Cached Post and Comment Activity</h3>
-              <div class="stats-chart-canvas"><canvas id="postsPerHourChart"></canvas></div>
-              <p id="postsPerHourChartStatus" class="stats-card-status" role="status"></p>
+          <section class="insights-local-block" aria-labelledby="insightsLocalHeading">
+            <div class="insights-block-header">
+              <div>
+                <span class="insights-source"><i class="fas fa-database" aria-hidden="true"></i> Local cache</span>
+                <h3 id="insightsLocalHeading">Cache and moderation</h3>
+                <p>Charts cover the selected UTC period. Summary cards cover all entries currently loaded.</p>
+              </div>
             </div>
-            <div class="stat-chart">
-              <h3>
-                <i class="fas fa-chart-pie"></i> Post Count by Category
-              </h3>
-              <div class="stats-chart-canvas"><canvas id="categoryDistributionChart"></canvas></div>
-              <p id="categoryDistributionChartStatus" class="stats-card-status" role="status"></p>
+            <div class="stats-grid">
+              <div class="stat-chart">
+                <h3><i class="fas fa-chart-bar" aria-hidden="true"></i> Cached Post and Comment Activity</h3>
+                <div class="stats-chart-canvas"><canvas id="postsPerHourChart" role="img" aria-label="Post and comment counts from the local cache"></canvas></div>
+                <p id="postsPerHourChartStatus" class="stats-card-status" role="status"></p>
+                  <details id="postsPerHourChartValues" class="insights-chart-values" hidden><summary>View chart data</summary><div></div></details>
+              </div>
+              <div class="stat-chart">
+                <h3>
+                  <i class="fas fa-chart-pie" aria-hidden="true"></i> Post Count by Category
+                </h3>
+                <div class="stats-chart-canvas"><canvas id="categoryDistributionChart" role="img" aria-label="Most used categories in cached posts"></canvas></div>
+                <p id="categoryDistributionChartStatus" class="stats-card-status" role="status"></p>
+                  <details id="categoryDistributionChartValues" class="insights-chart-values" hidden><summary>View chart data</summary><div></div></details>
+              </div>
+              <div class="stat-chart">
+                <h3><i class="fas fa-users" aria-hidden="true"></i> Top Apps by Authors</h3>
+                <div class="stats-chart-canvas"><canvas id="topAppChart" role="img" aria-label="Unique cached authors by app"></canvas></div>
+                <p id="topAppChartStatus" class="stats-card-status" role="status"></p>
+                  <details id="topAppChartValues" class="insights-chart-values" hidden><summary>View chart data</summary><div></div></details>
+              </div>
+              <div class="stat-chart">
+                <h3><i class="fas fa-tags" aria-hidden="true"></i> Most Used Tags</h3>
+                <ol id="topTagsList" class="stats-tags"></ol>
+                <p id="topTagsStatus" class="stats-card-status"></p>
+              </div>
             </div>
-            <div class="stat-chart">
-              <h3><i class="fas fa-users"></i> Top Apps by Authors</h3>
-              <div class="stats-chart-canvas"><canvas id="topAppChart"></canvas></div>
-              <p id="topAppChartStatus" class="stats-card-status" role="status"></p>
-            </div>
-            <div class="stat-chart">
-              <h3><i class="fas fa-tags"></i> Most Used Tags</h3>
-              <ol id="topTagsList" class="stats-tags"></ol>
-              <p id="topTagsStatus" class="stats-card-status"></p>
-            </div>
-          </div>
 
-          <div class="stats-summary">
-            <div class="summary-card">
-              <h4><i class="fas fa-file-alt"></i> Cached Post Summary</h4>
-              <div class="summary-content">
-                <p>Total Posts: <span id="totalPostsCount">0</span></p>
-                <p>Posts per Author: <span id="avgPostsPerAuthor">0</span></p>
-                <p>Average Payout: <span id="avgPayout">$0.00</span></p>
-                <p>Deletion Rate: <span id="deletionRate">0%</span></p>
+            <div class="stats-summary">
+              <div class="summary-card">
+                <h4><i class="fas fa-file-alt" aria-hidden="true"></i> Cached Post Summary</h4>
+                <div class="summary-content">
+                  <p>Total Posts: <span id="totalPostsCount">0</span></p>
+                  <p>Posts per Author: <span id="avgPostsPerAuthor">0</span></p>
+                  <p>Average pending: <span id="avgPayout">0.00 HBD</span></p>
+                  <p>Deletion Rate: <span id="deletionRate">0%</span></p>
+                </div>
+              </div>
+              <div class="summary-card">
+                <h4>
+                  <i class="fas fa-exclamation-triangle" aria-hidden="true"></i> Review indicators
+                </h4>
+                <div class="summary-content">
+                  <p>
+                    Authors with 4+ Posts:
+                    <span id="multiPostAuthors">0</span>
+                  </p>
+                  <p>
+                    Posts above payout alert: <span id="highPayoutPosts">0</span>
+                  </p>
+                  <p>
+                    Flagged for Possible Plagiarism: <span id="similarContent">0</span>
+                  </p>
+                  <p>Flag Rate: <span id="flagRate">0%</span></p>
+                </div>
+              </div>
+              <div class="summary-card">
+                <h4><i class="fas fa-database" aria-hidden="true"></i> Cache Status</h4>
+                <div class="summary-content">
+                  <p>Cached Posts and Comments: <span id="cacheStatsCount">0</span></p>
+                  <p>Cache updated: <span id="cacheLastUpdate">-</span></p>
+                  <p>Last sync duration: <span id="cacheUpdateTime">-</span></p>
+                  <p>
+                    Status:
+                    <span id="cacheStatus" role="status">—</span>
+                  </p>
+                </div>
               </div>
             </div>
-            <div class="summary-card">
-              <h4>
-                <i class="fas fa-exclamation-triangle"></i> Suspicious Activity
-              </h4>
-              <div class="summary-content">
-                <p>
-                  Authors with 4+ Posts:
-                  <span id="multiPostAuthors">0</span>
-                </p>
-                <p>
-                  High-Payout Posts: <span id="highPayoutPosts">0</span>
-                </p>
-                <p>
-                  Flagged for Possible Plagiarism: <span id="similarContent">0</span>
-                </p>
-                <p>Flag Rate: <span id="flagRate">0%</span></p>
-              </div>
-            </div>
-            <div class="summary-card">
-              <h4><i class="fas fa-database"></i> Cache Status</h4>
-              <div class="summary-content">
-                <p>Cached Posts and Comments: <span id="cacheStatsCount">0</span></p>
-                <p>Last Updated: <span id="cacheLastUpdate">-</span></p>
-                <p>Sync Duration: <span id="cacheUpdateTime">-</span></p>
-                <p>
-                  Status:
-                  <span id="cacheStatus">—</span>
-                </p>
-              </div>
-            </div>
-          </div>
+          </section>
         </section>
       </main>
     </div>
 
-    <!-- Modal de Detalhes do Post -->
-    <div id="postDetailModal" class="modal hidden">
-      <div class="modal-content large">
-        <div class="modal-header">
-          <h2 id="postDetailTitle">Post Details</h2>
-          <button class="close-modal">&times;</button>
+    <!-- Cached post review -->
+    <div id="postDetailModal" class="modal ui-dialog ui-dialog--wide hidden" role="dialog" aria-modal="true" aria-labelledby="postDetailTitle">
+      <div class="modal-content large ui-dialog-panel">
+        <div class="modal-header ui-dialog-header">
+          <div class="ui-dialog-title-wrap">
+            <span class="ui-dialog-icon" aria-hidden="true"><i class="fas fa-file-lines"></i></span>
+            <div>
+              <p id="postDetailKind" class="ui-dialog-kicker">Cached content</p>
+              <h2 id="postDetailTitle">Post details</h2>
+            </div>
+          </div>
+          <button type="button" class="close-modal ui-dialog-close" aria-label="Close post details">×</button>
         </div>
-        <div class="modal-body" id="postDetailBody">
-          <!-- Content será preenchido via JavaScript -->
-        </div>
+        <div class="modal-body ui-dialog-body ui-post-detail" id="postDetailBody"></div>
+        <div class="modal-footer ui-dialog-footer ui-post-actions" id="postDetailActions"></div>
       </div>
     </div>
 
-    <!-- Modal de Settings -->
-    <div id="settingsModal" class="modal hidden">
-      <div class="modal-content">
-        <div class="modal-header">
-          <h2><i class="fas fa-cog"></i> Settings</h2>
-          <button class="close-modal">&times;</button>
-        </div>
-        <div class="modal-body">
-          <div class="settings-section">
-            <h3>Moderation Preferences</h3>
-            <div class="setting-item">
-              <label>
-                <input type="checkbox" id="autoFlagSpam" checked />
-                Automatically flag detected spam
-              </label>
-            </div>
-            <div class="setting-item">
-              <label>
-                <input type="checkbox" id="autoFlagPlagiarism" checked />
-                Automatically flag plagiarism
-              </label>
-            </div>
-            <div class="setting-item">
-              <label>
-                <input type="checkbox" id="notifyHighPayout" checked />
-                Notify about high payouts
-              </label>
-            </div>
-            <div class="setting-item">
-              <label>
-                Payout alert threshold:
-                <input
-                  type="number"
-                  id="payoutAlertThreshold"
-                  value="100"
-                  min="0"
-                  step="10"
-                />
-              </label>
+    <!-- Workspace settings -->
+    <div id="settingsModal" class="modal ui-dialog ui-dialog--medium hidden" role="dialog" aria-modal="true" aria-labelledby="settingsDialogTitle">
+      <form id="workspaceSettingsForm" class="modal-content ui-dialog-panel">
+        <div class="modal-header ui-dialog-header">
+          <div class="ui-dialog-title-wrap">
+            <span class="ui-dialog-icon" aria-hidden="true"><i class="fas fa-sliders"></i></span>
+            <div>
+              <p class="ui-dialog-kicker">Workspace preferences</p>
+              <h2 id="settingsDialogTitle">Settings</h2>
+              <p>Changes apply to this dashboard in this browser.</p>
             </div>
           </div>
-
-          <div class="settings-section">
-            <h3>Interface Settings</h3>
-            <div class="setting-item">
-              <label>
-                Theme:
+          <button type="button" class="close-modal ui-dialog-close" aria-label="Close settings">×</button>
+        </div>
+        <div class="modal-body ui-dialog-body">
+          <fieldset class="ui-dialog-section ui-settings-group">
+            <legend>Moderation and alerts</legend>
+            <label class="ui-settings-option" for="autoFlagSpam">
+              <span><strong>Flag detected spam</strong><small>Mark items matched by a moderation scan.</small></span>
+              <input type="checkbox" id="autoFlagSpam" checked />
+            </label>
+            <label class="ui-settings-option" for="autoFlagPlagiarism">
+              <span><strong>Flag detected plagiarism</strong><small>Mark possible matches flagged by a scan.</small></span>
+              <input type="checkbox" id="autoFlagPlagiarism" checked />
+            </label>
+            <label class="ui-settings-option" for="notifyHighPayout">
+              <span><strong>High payout alerts</strong><small>Show alerts for flagged items above the threshold.</small></span>
+              <input type="checkbox" id="notifyHighPayout" checked />
+            </label>
+            <label class="ui-dialog-field ui-settings-threshold" for="payoutAlertThreshold">
+              <span>Payout threshold</span>
+              <span class="ui-dialog-input-unit"><span aria-hidden="true">$</span>
+                <input type="number" id="payoutAlertThreshold" aria-label="Payout threshold in dollars" value="100" min="0" step="0.01" required />
+              </span>
+            </label>
+          </fieldset>
+          <fieldset class="ui-dialog-section ui-settings-group">
+            <legend>Appearance and layout</legend>
+            <div class="ui-settings-fields">
+              <label class="ui-dialog-field" for="themeSelect"><span>Theme</span>
                 <select id="themeSelect">
                   <option value="light">Light</option>
                   <option value="dark">Dark</option>
-                  <option value="auto">Automatic</option>
+                  <option value="auto">System</option>
                 </select>
               </label>
-            </div>
-            <div class="setting-item">
-              <label>
-                Posts per page:
+              <label class="ui-dialog-field" for="postsPerPageSetting"><span>Posts per page</span>
                 <select id="postsPerPageSetting">
                   <option value="10">10</option>
                   <option value="25" selected>25</option>
@@ -800,285 +855,292 @@
                 </select>
               </label>
             </div>
-          </div>
+          </fieldset>
+        </div>
+        <div class="modal-footer ui-dialog-footer">
+          <button type="button" class="close-modal ui-dialog-btn">Cancel</button>
+          <button type="submit" id="saveSettings" class="ui-dialog-btn ui-dialog-primary">Save settings</button>
+        </div>
+      </form>
+    </div>
 
-          <button id="saveSettings" class="btn-primary">
-            Save Settings
-          </button>
+    <!-- Accounts hidden in this browser -->
+    <div id="mutedUsersModal" class="modal ui-dialog hidden" role="dialog" aria-modal="true" aria-labelledby="mutedUsersDialogTitle">
+      <div class="modal-content ui-dialog-panel">
+        <div class="modal-header ui-dialog-header">
+          <div class="ui-dialog-title-wrap">
+            <span class="ui-dialog-icon" aria-hidden="true"><i class="fas fa-eye-slash"></i></span>
+            <div>
+              <p class="ui-dialog-kicker">Local visibility</p>
+              <h2 id="mutedUsersDialogTitle">Hidden users</h2>
+              <p>Entries by these accounts are hidden from Recent Posts only in this dashboard.</p>
+            </div>
+          </div>
+          <button type="button" class="close-modal ui-dialog-close" aria-label="Close hidden users">×</button>
+        </div>
+        <div class="modal-body ui-dialog-body">
+          <p id="mutedUsersSummary" class="ui-dialog-help ui-muted-summary" role="status"></p>
+          <ul id="mutedUsersList" class="muted-users-list ui-muted-list" aria-label="Hidden accounts"></ul>
+        </div>
+        <div class="modal-footer ui-dialog-footer">
+          <button type="button" class="close-modal ui-dialog-btn ui-dialog-primary" id="closeMutedUsersBtn">Done</button>
         </div>
       </div>
     </div>
 
-    <div id="mutedUsersModal" class="modal hidden">
-      <div class="modal-content" style="max-width: 500px">
-        <div class="modal-header">
-          <h3><i class="fas fa-eye-slash"></i> Hidden Users</h3>
-          <span class="close-modal">&times;</span>
-        </div>
-        <div class="modal-body">
-          <p>Posts by hidden users are filtered out of Recent Posts in this dashboard.</p>
-          <div id="mutedUsersList" class="muted-users-list">
-            <!-- Muted users will appear here -->
+    <div id="onchainBlacklistModal" class="modal hidden action-dialog blacklist-dialog" role="dialog" aria-modal="true" aria-labelledby="onchainBlacklistTitle" aria-describedby="onchainBlacklistIntro">
+      <div class="modal-content action-dialog-panel">
+        <header class="modal-header action-dialog-header">
+          <div>
+            <p class="action-kicker"><i class="fas fa-shield-halved" aria-hidden="true"></i> Hive moderation</p>
+            <h2 id="onchainBlacklistTitle">On-chain blacklist</h2>
+            <p id="onchainBlacklistIntro">Manage your entries or inspect the public lists an account follows.</p>
           </div>
-        </div>
-        <div class="modal-footer">
-          <button class="btn-primary" id="closeMutedUsersBtn">
-            Close
+          <button type="button" class="close-modal" aria-label="Close on-chain blacklist" data-dialog-initial-focus>×</button>
+        </header>
+        <div class="modal-tabs action-tabs" role="tablist" aria-label="Blacklist views">
+          <button type="button" class="modal-tab active" id="tabBlacklistBroadcast" role="tab" aria-selected="true" aria-controls="blacklistBroadcastContent">
+            <span>Add account</span>
+          </button>
+          <button type="button" class="modal-tab" id="tabBlacklistPersonal" role="tab" aria-selected="false" aria-controls="blacklistHistoryContent" tabindex="-1">
+            <span>Entries</span><span class="action-tab-count" id="historyAccountsCount">0</span>
+          </button>
+          <button type="button" class="modal-tab" id="tabBlacklistFollowed" role="tab" aria-selected="false" aria-controls="blacklistFollowedContent" tabindex="-1">
+            <span>Followed lists</span><span class="action-tab-count" id="followedListsCountBadge">0</span>
           </button>
         </div>
-      </div>
-    </div>
-
-    <!-- Modal de Blacklist On-Chain (Hive Blockchain Custom JSON) -->
-    <div id="onchainBlacklistModal" class="modal hidden">
-      <div class="modal-content" style="max-width: 680px;">
-        <div class="modal-header">
-          <h2><i class="fas fa-shield-virus" style="color: #8b5cf6;"></i> Hive Blockchain Blacklist</h2>
-          <span class="close-modal">&times;</span>
-        </div>
-        <div class="modal-tabs">
-          <button class="modal-tab active" id="tabBlacklistBroadcast">
-            <i class="fas fa-broadcast-tower"></i> Broadcast Blacklist
-          </button>
-          <button class="modal-tab" id="tabBlacklistPersonal">
-            <i class="fas fa-user-shield"></i> My Blacklist (<span id="historyAccountsCount">0</span>)
-          </button>
-          <button class="modal-tab" id="tabBlacklistFollowed">
-            <i class="fas fa-users-slash"></i> Followed Blacklists (<span id="followedListsCountBadge">0</span>)
-          </button>
-        </div>
-        <div class="modal-body">
-          <!-- Aba 1: Broadcast -->
-          <div id="blacklistBroadcastContent">
-            <div id="blacklistAuthWarning"></div>
-
-            <div class="form-row" style="display: flex; gap: 12px; margin-bottom: 12px;">
-              <div class="form-group" style="flex: 2;">
-                <label for="blacklistTargetUser"><strong>Target Account (@username) *</strong></label>
-                <input type="text" id="blacklistTargetUser" placeholder="e.g. spammer123" class="form-input" />
-              </div>
-              <div class="form-group" style="flex: 1;">
-                <label for="blacklistSeverity"><strong>Severity</strong></label>
-                <select id="blacklistSeverity" class="form-input">
-                  <option value="high" selected>High (Critical)</option>
-                  <option value="medium">Medium</option>
-                  <option value="low">Low / Warning</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="form-row" style="display: flex; gap: 12px; margin-bottom: 12px;">
-              <div class="form-group" style="flex: 1;">
-                <label for="blacklistReason"><strong>On-chain reason (blacklist_description) *</strong></label>
-                <small style="color: #6b7280; font-size: 0.78rem; display: block; margin-bottom: 4px;">Stored as the public moderation reason on the Hive blockchain.</small>
-                <select id="blacklistReason" class="form-input">
-                  <option value="Spam / Post Flood" selected>Spam / Post Flood</option>
-                  <option value="Phishing / Scam / Malicious Link">Phishing / Scam / Malicious Link</option>
-                  <option value="Plagiarism / Copyright Violation">Plagiarism / Copyright Violation</option>
-                  <option value="Reward Abuse / Farming">Reward Abuse / Farming</option>
-                  <option value="Toxic Content / Harassment">Toxic Content / Harassment</option>
-                  <option value="Fake Account Farm (Sybil)">Fake Account Farm (Sybil)</option>
-                  <option value="Other">Other (specify)</option>
-                </select>
-                <input type="text" id="blacklistCustomReason" placeholder="Describe the specific reason..." class="form-input hidden" style="margin-top: 6px;" />
-              </div>
-              <div class="form-group" style="flex: 1;">
-                <label for="blacklistProtocol"><strong>Blockchain Protocol *</strong></label>
-                <small style="color: #6b7280; font-size: 0.78rem; display: block; margin-bottom: 4px;">Hive standard stores blacklist_description in the follow operation.</small>
-                <select id="blacklistProtocol" class="form-input">
-                  <option value="follow" selected>Hive Standard (follow: blacklist)</option>
-                  <option value="both">Dual: Hive Standard + Custom JSON</option>
-                  <option value="hive_moderation">Moderation Custom JSON (hive_moderation)</option>
-                </select>
-              </div>
-            </div>
-
-            <div class="form-group" style="margin-bottom: 14px;">
-              <label for="blacklistNotes"><strong>Notes and Evidence (Optional)</strong></label>
-              <textarea id="blacklistNotes" rows="2" class="form-input" placeholder="Additional context or links to posts as evidence for other moderators..."></textarea>
-            </div>
-
-            <div class="json-preview-container">
-              <div class="json-preview-header">
-                <span><i class="fas fa-code"></i> Custom JSON Operation Preview (Hive Keychain)</span>
-                <span class="preview-badge">Posting Auth</span>
-              </div>
-              <pre id="blacklistJsonPreview" class="json-preview-code"></pre>
-            </div>
-
-            <div class="modal-footer" style="padding-top: 1rem; margin-top: 1rem; border-top: 1px solid var(--border-color); display: flex; justify-content: flex-end; gap: 10px;">
-              <button type="button" class="btn-action btn-close-blacklist">Cancel</button>
-              <button type="button" id="submitBlacklistBroadcast" class="btn-primary btn-transmit-onchain">
-                <i class="fas fa-shield-alt"></i> Broadcast to Blockchain via Keychain
-              </button>
-            </div>
-          </div>
-
-          <!-- Aba 2: My Personal Blacklist -->
-          <div id="blacklistHistoryContent" class="hidden">
-            <div class="history-sync-bar" style="display: flex; gap: 8px; align-items: center; background: #f9fafb; padding: 10px; border-radius: 6px; border: 1px solid #e5e7eb; margin-bottom: 12px; flex-wrap: wrap;">
-              <div style="flex: 1; min-width: 220px; display: flex; align-items: center; gap: 6px;">
-                <label for="blacklistObserverInput" style="font-size: 0.85rem; font-weight: 600; white-space: nowrap; margin: 0;">Observer:</label>
-                <input type="text" id="blacklistObserverInput" class="form-input" placeholder="e.g. sm-silva or your_username" style="padding: 4px 8px; font-size: 0.85rem;" />
-              </div>
-              <button id="btnSyncFromBridgeApi" class="btn-primary" style="padding: 5px 12px; font-size: 0.85rem; display: flex; align-items: center; gap: 5px;">
-                <i class="fas fa-sync-alt"></i> Sync (bridge.get_follow_list)
-              </button>
-            </div>
-
-            <div class="history-header-bar" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px;">
-              <span style="font-size: 0.85rem; color: #4b5563;">
-                Accounts in Your Personal Blacklist (<strong id="personalAccountsCount">0</strong>):
-              </span>
-              <input type="text" id="blacklistHistorySearch" placeholder="Filter accounts..." class="form-input" style="max-width: 200px; padding: 3px 8px; font-size: 0.8rem;" />
-            </div>
-
-            <div id="onchainBlacklistHistoryList" class="blacklist-history-list" style="max-height: 340px; overflow-y: auto;"></div>
-          </div>
-
-          <!-- Aba 3: Followed Blacklists -->
-          <div id="blacklistFollowedContent" class="hidden">
-            <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px; margin-bottom: 14px;">
-              <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; flex-wrap: wrap; gap: 8px;">
-                <div style="font-size: 0.9rem; font-weight: 600; color: #1e293b; display: flex; align-items: center; gap: 6px;">
-                  <i class="fas fa-layer-group" style="color: #6366f1;"></i> Followed Moderation Lists
+        <div class="modal-body action-dialog-body">
+          <section id="blacklistBroadcastContent" role="tabpanel" aria-labelledby="tabBlacklistBroadcast">
+            <div class="action-status" id="blacklistAuthWarning" role="status"></div>
+            <form id="blacklistBroadcastForm">
+              <div class="action-fields">
+                <div class="action-field">
+                  <label for="blacklistTargetUser">Hive account</label>
+                  <input type="text" id="blacklistTargetUser" name="target" placeholder="@account" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="17" required class="form-input" aria-describedby="blacklistTargetHint">
+                  <small id="blacklistTargetHint">Check the account name before you sign.</small>
                 </div>
-                <label style="display: flex; align-items: center; gap: 6px; font-size: 0.85rem; color: #475569; cursor: pointer; user-select: none;">
-                  <input type="checkbox" id="toggleIncludeFollowed" checked style="cursor: pointer;" />
-                  <span>Filter accounts from followed lists in the dashboard</span>
-                </label>
+                <div class="action-field">
+                  <label for="blacklistReason">Public reason</label>
+                  <select id="blacklistReason" class="form-input">
+                    <option value="Spam / Post Flood" selected>Spam or post flood</option>
+                    <option value="Phishing / Scam / Malicious Link">Phishing or scam</option>
+                    <option value="Plagiarism / Copyright Violation">Plagiarism or copyright</option>
+                    <option value="Reward Abuse / Farming">Reward abuse or farming</option>
+                    <option value="Toxic Content / Harassment">Toxic content or harassment</option>
+                    <option value="Fake Account Farm (Sybil)">Fake account farm (Sybil)</option>
+                    <option value="Other">Other reason</option>
+                  </select>
+                </div>
+                <div class="action-field action-field-wide" id="blacklistCustomReasonField" hidden>
+                  <label for="blacklistCustomReason">Describe the reason</label>
+                  <input type="text" id="blacklistCustomReason" placeholder="Short, factual public reason" maxlength="140" class="form-input">
+                </div>
               </div>
-              <p style="font-size: 0.8rem; color: #64748b; margin: 0; line-height: 1.4;">
-                Following a blacklist lets you inherit moderation decisions from community projects (e.g. <code>@themarkymark</code>, <code>@faireye</code>, <code>@hive.blog</code>). This operation is broadcast on-chain via Hive Keychain.
-              </p>
-            </div>
 
-            <!-- Form to follow a new blacklist -->
-            <div style="display: flex; gap: 8px; align-items: center; margin-bottom: 14px; background: #fff; padding: 8px; border: 1px dashed #cbd5e1; border-radius: 6px;">
-              <input type="text" id="newFollowBlacklistAccount" placeholder="Follow blacklist by @username (e.g. themarkymark)" class="form-input" style="font-size: 0.85rem; flex: 1; padding: 6px 10px;" />
-              <button type="button" id="btnFollowNewBlacklist" class="btn-primary" style="padding: 6px 14px; font-size: 0.85rem; white-space: nowrap; display: flex; align-items: center; gap: 6px;">
-                <i class="fas fa-user-plus"></i> Follow List (Keychain)
-              </button>
-            </div>
+              <details class="action-disclosure">
+                <summary>Advanced: protocol, severity and evidence</summary>
+                <div class="action-fields">
+                  <div class="action-field">
+                    <label for="blacklistProtocol">Protocol</label>
+                    <select id="blacklistProtocol" class="form-input">
+                      <option value="follow" selected>Hive standard list</option>
+                      <option value="hive_moderation">Moderation record only</option>
+                      <option value="both">Both (two Keychain approvals)</option>
+                    </select>
+                  </div>
+                  <div class="action-field">
+                    <label for="blacklistSeverity">Severity</label>
+                    <select id="blacklistSeverity" class="form-input">
+                      <option value="high" selected>High</option><option value="medium">Medium</option><option value="low">Low</option>
+                    </select>
+                  </div>
+                  <div class="action-field action-field-wide">
+                    <label for="blacklistNotes">Evidence or notes <span class="action-optional">Optional</span></label>
+                    <textarea id="blacklistNotes" rows="2" maxlength="500" class="form-input" placeholder="Public source links or relevant context" aria-describedby="blacklistNotesScope"></textarea>
+                    <small id="blacklistNotesScope">With the standard protocol, notes are saved only in this browser.</small>
+                  </div>
+                </div>
+              </details>
 
-            <div id="followedBlacklistsContainer" style="max-height: 320px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px;">
-              <!-- Cards gerados dinamicamente -->
+              <div class="action-callout">
+                <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+                <p><strong>Public blockchain action.</strong> A removal changes the active list, but it does not erase the original transaction.</p>
+              </div>
+              <details class="action-disclosure action-code">
+                <summary>Review transaction JSON <span>Posting authority</span></summary>
+                <pre id="blacklistJsonPreview" class="json-preview-code"></pre>
+              </details>
+              <p id="blacklistActionStatus" class="action-feedback" role="status" hidden></p>
+              <div class="modal-footer action-footer">
+                <button type="button" class="btn-action btn-close-blacklist">Cancel</button>
+                <button type="submit" id="submitBlacklistBroadcast" class="btn-primary btn-transmit-onchain">Review in Keychain</button>
+              </div>
+            </form>
+          </section>
+
+          <section id="blacklistHistoryContent" role="tabpanel" aria-labelledby="tabBlacklistPersonal" hidden>
+            <div class="action-section-intro">
+              <div><h3>Public entries</h3><p>Look up a list without signing. You can edit only your own list.</p></div>
+              <span class="action-counter"><strong id="personalAccountsCount">0</strong> entries</span>
             </div>
-          </div>
+            <form id="blacklistObserverForm" class="action-inline-form">
+              <div class="action-field">
+                <label for="blacklistObserverInput">List owner</label>
+                <input type="text" id="blacklistObserverInput" class="form-input" placeholder="@account" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="17">
+              </div>
+              <button type="submit" id="btnSyncFromBridgeApi" class="btn-primary">Refresh from Hive</button>
+            </form>
+            <p id="blacklistReadStatus" class="action-feedback" role="status" hidden></p>
+            <div class="action-field action-find">
+              <label for="blacklistHistorySearch">Find an entry</label>
+              <input type="search" id="blacklistHistorySearch" placeholder="Search accounts or reasons" class="form-input">
+            </div>
+            <div id="onchainBlacklistHistoryList" class="blacklist-history-list action-card-list"></div>
+          </section>
+
+          <section id="blacklistFollowedContent" role="tabpanel" aria-labelledby="tabBlacklistFollowed" hidden>
+            <div class="action-section-intro">
+              <div><h3>Followed lists</h3><p>Choose whether followed lists affect this workspace. Changing that filter does not publish a transaction.</p></div>
+            </div>
+            <label class="action-toggle" for="toggleIncludeFollowed">
+              <input type="checkbox" id="toggleIncludeFollowed" checked>
+              <span><strong>Use followed lists in moderation filters</strong><small>Workspace preference</small></span>
+            </label>
+            <form id="followBlacklistForm" class="action-inline-form">
+              <div class="action-field">
+                <label for="newFollowBlacklistAccount">Follow another list</label>
+                <input type="text" id="newFollowBlacklistAccount" placeholder="@list-owner" class="form-input" autocomplete="off" autocapitalize="none" spellcheck="false" maxlength="17" required aria-describedby="blacklistFollowAuthority">
+              </div>
+              <button type="submit" id="btnFollowNewBlacklist" class="btn-primary">Review follow in Keychain</button>
+            </form>
+            <p id="blacklistFollowAuthority" class="action-authority"></p>
+            <p id="blacklistFollowStatus" class="action-feedback" role="status" hidden></p>
+            <div id="followedBlacklistsContainer" class="action-card-list"></div>
+          </section>
         </div>
       </div>
     </div>
 
     <dialog id="accountInvestigation" class="account-investigation" aria-labelledby="accountInvestigationTitle">
       <header class="account-investigation-header">
-        <div>
-          <button type="button" class="account-link" id="accountInvestigationBack" hidden>← Previous account</button>
-          <h2 id="accountInvestigationTitle" tabindex="-1"></h2>
-          <a id="accountInvestigationProfile" target="_blank" rel="noopener noreferrer">View Hive profile ↗</a>
+        <div class="account-investigation-heading">
+          <span class="account-investigation-mark" aria-hidden="true"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="5.5"></circle><path d="m15 15 4 4"></path></svg></span>
+          <div>
+            <p class="account-investigation-eyebrow">Account investigation</p>
+            <h2 id="accountInvestigationTitle" tabindex="-1"></h2>
+          </div>
         </div>
-        <form method="dialog"><button type="submit" class="btn-action" aria-label="Close account investigation">Close</button></form>
+        <form method="dialog"><button type="submit" class="account-investigation-control account-investigation-close" aria-label="Close account investigation"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="m6 6 12 12M6 18 18 6"></path></svg></button></form>
+        <div class="account-investigation-links">
+          <a id="accountInvestigationProfile" class="account-investigation-control" target="_blank" rel="noopener noreferrer">Hive profile <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M8 6h10v10"></path></svg></a>
+          <button type="button" class="account-investigation-control" id="accountInvestigationBack" hidden><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m11 5-7 7 7 7M4 12h16"></path></svg> Previous account</button>
+        </div>
       </header>
-      <nav class="account-investigation-nav" aria-label="Investigation sections">
-        <button type="button" data-investigation-view="overview" aria-pressed="true">Overview</button>
-        <button type="button" data-investigation-view="votes" aria-pressed="false">Votes · 7 days</button>
-        <button type="button" data-investigation-view="transfers" aria-pressed="false">Transfers · 30 days</button>
-        <button type="button" data-investigation-view="delegations" aria-pressed="false">Delegations</button>
+      <nav class="account-investigation-nav" aria-label="Investigation views">
+        <button type="button" data-investigation-view="overview" aria-controls="account-investigation-overview" aria-pressed="true"><strong>Overview</strong></button>
+        <button type="button" data-investigation-view="votes" aria-controls="account-investigation-votes" aria-pressed="false"><strong>Votes</strong><small>7 days</small></button>
+        <button type="button" data-investigation-view="transfers" aria-controls="account-investigation-transfers" aria-pressed="false"><strong>Transfers</strong><small>30 days</small></button>
+        <button type="button" data-investigation-view="delegations" aria-controls="account-investigation-delegations" aria-pressed="false"><strong>Delegations</strong></button>
       </nav>
       <div class="account-investigation-body">
-        <section data-investigation-panel="overview" aria-label="Account overview">
+        <section id="account-investigation-overview" data-investigation-panel="overview" aria-label="Account overview">
           <section class="account-investigation-card" aria-labelledby="accountIdentityTitle">
-            <h3 id="accountIdentityTitle">Account details</h3>
+            <header class="account-investigation-card-heading">
+              <span class="account-investigation-eyebrow">Identity</span>
+              <h3 id="accountIdentityTitle">Account details</h3>
+            </header>
             <div id="accountIdentity"></div>
           </section>
-          <div class="account-investigation-period">
-            <label for="accountInvestigationPeriod">Overview period</label>
-            <select id="accountInvestigationPeriod">
-              <option value="30">Last 30 days</option>
-              <option value="90">Last 90 days</option>
-              <option value="365">Last 365 days</option>
-            </select>
+          <div class="account-investigation-period account-investigation-scope">
+            <div>
+              <h3>Activity overview</h3>
+              <p>Summaries from Hive, using UTC dates.</p>
+            </div>
+            <label for="accountInvestigationPeriod">Overview period
+              <select id="accountInvestigationPeriod">
+                <option value="30">Last 30 days</option>
+                <option value="90">Last 90 days</option>
+                <option value="365">Last 365 days</option>
+              </select>
+            </label>
           </div>
-          <section class="account-investigation-card" aria-labelledby="accountActivityTitle">
-            <h3 id="accountActivityTitle">Content &amp; engagement</h3>
-            <div id="accountActivity"></div>
-          </section>
-          <section class="account-investigation-card" aria-labelledby="accountFinanceTitle">
-            <h3 id="accountFinanceTitle">Financial activity</h3>
-            <div id="accountFinance"></div>
-          </section>
-          <section class="account-investigation-card" aria-labelledby="accountCommunitiesTitle">
-            <h3 id="accountCommunitiesTitle">Posting by community</h3>
-            <div id="accountCommunities"></div>
-          </section>
+          <div class="account-investigation-overview-grid">
+            <section class="account-investigation-card account-investigation-content" aria-labelledby="accountActivityTitle">
+              <header class="account-investigation-card-heading"><h3 id="accountActivityTitle">Content &amp; engagement</h3></header>
+              <div id="accountActivity"></div>
+            </section>
+            <section class="account-investigation-card" aria-labelledby="accountFinanceTitle">
+              <header class="account-investigation-card-heading"><h3 id="accountFinanceTitle">Financial activity</h3></header>
+              <div id="accountFinance"></div>
+            </section>
+            <section class="account-investigation-card" aria-labelledby="accountCommunitiesTitle">
+              <header class="account-investigation-card-heading"><h3 id="accountCommunitiesTitle">Posting by community</h3></header>
+              <div id="accountCommunities"></div>
+            </section>
+          </div>
         </section>
-        <section data-investigation-panel="votes" aria-label="Vote history" hidden></section>
-        <section data-investigation-panel="transfers" aria-label="Transfer history" hidden></section>
-        <section data-investigation-panel="delegations" aria-label="Outgoing delegations" hidden></section>
+        <section id="account-investigation-votes" data-investigation-panel="votes" aria-label="Vote history" hidden></section>
+        <section id="account-investigation-transfers" data-investigation-panel="transfers" aria-label="Transfer history" hidden></section>
+        <section id="account-investigation-delegations" data-investigation-panel="delegations" aria-label="Outgoing delegations" hidden></section>
       </div>
     </dialog>
 
-    <!-- Modal: Downvote na Blockchain (Hive Keychain) -->
-    <div id="downvoteModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="downvoteModalTitle">
-      <div class="modal-content" style="max-width: 520px;">
-        <div class="modal-header">
-          <h3 id="downvoteModalTitle">Downvote on Hive</h3>
-          <button type="button" class="close-modal" aria-label="Close downvote dialog">&times;</button>
-        </div>
-        <div class="modal-body">
-          <div id="downvoteAuthWarning" class="downvote-info-note"></div>
-
-          <div class="downvote-target-info" id="downvoteSingleTarget">
-            <div class="dv-target-row">
-              <span class="dv-label">Author:</span>
-              <strong id="downvotePostAuthor" class="dv-value">@author</strong>
-            </div>
-            <div class="dv-target-row">
-              <span class="dv-label">Title:</span>
-              <span id="downvotePostTitle" class="dv-value dv-truncate">Post Title</span>
-            </div>
-            <div class="dv-target-row">
-              <span class="dv-label">Pending Payout:</span>
-              <strong id="downvotePostPayout" class="dv-value dv-payout">$0.00</strong>
-            </div>
+    <div id="downvoteModal" class="modal hidden action-dialog downvote-dialog" role="dialog" aria-modal="true" aria-labelledby="downvoteModalTitle" aria-describedby="downvoteIntro">
+      <div class="modal-content action-dialog-panel">
+        <header class="modal-header action-dialog-header">
+          <div>
+            <p class="action-kicker"><i class="fas fa-arrow-down" aria-hidden="true"></i> Hive moderation</p>
+            <h2 id="downvoteModalTitle">Review downvote</h2>
+            <p id="downvoteIntro">Check the target and set the vote weight before switching to Keychain.</p>
           </div>
+          <button type="button" class="close-modal" aria-label="Close downvote dialog" data-dialog-initial-focus>×</button>
+        </header>
+        <div class="modal-body action-dialog-body">
+          <div id="downvoteAuthWarning" class="action-status" role="status"></div>
 
-          <fieldset id="downvoteBulkTarget" class="downvote-bulk-target" hidden>
-            <legend id="downvoteBulkAuthor">Content to downvote</legend>
+          <section class="downvote-target-info action-vote-target" id="downvoteSingleTarget" aria-labelledby="downvotePostTitle">
+            <div class="action-target-copy">
+              <span class="action-optional">Voting on</span>
+              <h3 id="downvotePostTitle"></h3>
+              <span id="downvotePostAuthor"></span>
+            </div>
+            <div class="action-target-payout"><span>Pending payout</span><strong id="downvotePostPayout"></strong></div>
+          </section>
+
+          <fieldset id="downvoteBulkTarget" class="downvote-bulk-target action-bulk" hidden>
+            <legend id="downvoteBulkAuthor">Choose content</legend>
             <p id="downvoteBulkCount" class="downvote-bulk-count" role="status"></p>
             <div id="downvoteBulkPosts" class="downvote-bulk-posts"></div>
           </fieldset>
 
-          <div class="form-group" style="margin-top: 16px;">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px;">
-              <label for="downvoteWeightSlider"><strong>Downvote Percentage (Weight)</strong></label>
-              <span id="downvoteWeightDisplay" class="badge-downvote-weight">-100%</span>
+          <fieldset id="downvoteWeightControls" class="action-weight">
+            <legend>Vote weight</legend>
+            <div class="action-weight-header">
+              <label for="downvoteWeightSlider">Downvote percentage</label>
+              <output id="downvoteWeightDisplay" for="downvoteWeightSlider">−25%</output>
             </div>
-            <input type="range" id="downvoteWeightSlider" min="1" max="100" value="100" step="1" class="weight-slider" />
-            <div class="weight-presets">
-              <button type="button" class="btn-weight-preset" data-weight="-100">-100%</button>
-              <button type="button" class="btn-weight-preset" data-weight="-50">-50%</button>
-              <button type="button" class="btn-weight-preset" data-weight="-25">-25%</button>
-              <button type="button" class="btn-weight-preset" data-weight="-10">-10%</button>
-              <button type="button" class="btn-weight-preset" data-weight="-5">-5%</button>
+            <input type="range" id="downvoteWeightSlider" min="1" max="100" value="25" step="1" class="weight-slider">
+            <div class="weight-presets" role="group" aria-label="Downvote weight presets">
+              <button type="button" class="btn-weight-preset" data-weight="-5" aria-pressed="false">−5%</button>
+              <button type="button" class="btn-weight-preset" data-weight="-10" aria-pressed="false">−10%</button>
+              <button type="button" class="btn-weight-preset" data-weight="-25" aria-pressed="true">−25%</button>
+              <button type="button" class="btn-weight-preset" data-weight="-50" aria-pressed="false">−50%</button>
+              <button type="button" class="btn-weight-preset" data-weight="-100" aria-pressed="false">−100%</button>
             </div>
-          </div>
+          </fieldset>
 
-          <div class="downvote-info-note">
-            <i class="fas fa-info-circle"></i> The same weight applies to each selected item. Hive Keychain signs the transaction with your posting key.
+          <div class="action-callout">
+            <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+            <p><strong>Public vote.</strong> A downvote can reduce rewards. Each selected item gets the same weight. Nothing is published until you approve in Hive Keychain.</p>
           </div>
-
-          <div class="modal-footer" style="padding-top: 1rem; margin-top: 1.25rem; border-top: 1px solid var(--border-color); display: flex; justify-content: flex-end; gap: 10px;">
+          <p id="downvoteActionStatus" class="action-feedback" role="status" hidden></p>
+          <div class="modal-footer action-footer">
             <button type="button" class="btn-action btn-close-downvote">Cancel</button>
-            <button type="button" id="submitDownvoteBroadcast" class="btn-danger" style="display: inline-flex; align-items: center; gap: 6px;">
-              <i class="fas fa-arrow-down"></i> Confirm Downvote with Keychain
-            </button>
+            <button type="button" id="submitDownvoteBroadcast" class="btn-danger">Review in Keychain</button>
           </div>
         </div>
       </div>
     </div>
-
-    <!-- Scripts -->
-
     <script type="module" src="src/app.js"></script>
   </body>
 </html>

@@ -4,6 +4,20 @@ Responsive moderation workspace for reviewing Hive posts, investigating flagged 
 
 The Statistics view combines local moderation/cache indicators with read-only network analytics fetched directly from Hive's HAF Stats API at `https://api.hive.blog/haf-stats-api/`. The daily-active-users route uses its endpoint-specific `from_date`, `granularity`, and `operation_types` parameters. The view also shows content and vote trends, engagement, active accounts, and HP concentration.
 
+## Review workflow
+
+- **Recent Posts:** switch between grid and list, or filter across the local cache.
+  Press **Ctrl+K** (Windows/Linux) or **Command+K** (macOS) to jump to search.
+- **Flagged:** flags are a per-post review queue stored in the current browser.
+  You can review an item even after it ages out of the server's cache.
+- **Account Investigation:** open an author's name to see public Hive evidence.
+  Independent sources can load or be retried separately.
+- **Cache tools:** server synchronization and browser reputation lookups are
+  separate actions. **Reset local workspace** asks before clearing your local
+  flags, hidden users and moderation settings. It does not clear the server cache.
+- Hive writes such as downvotes and blacklist broadcasts still require an
+  explicit review and approval in Hive Keychain, not a dashboard click alone.
+
 ## Development
 
 Use Node.js 24 LTS. Install the locked dependencies, then start the dashboard:

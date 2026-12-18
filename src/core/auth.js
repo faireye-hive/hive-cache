@@ -7,186 +7,142 @@ import { openOnchainBlacklistModal } from '../ui/onchainBlacklistModal.js';
 import { getProxiedImageUrl } from '../utils/imageProxy.js';
 
 export function initLoginSystem() {
-  const loginModal = document.getElementById("loginModal");
-  const keychainUsernameInput = document.getElementById("keychainUsername");
-  const btnSubmitKeychain = document.getElementById("btnSubmitKeychain");
-  const keychainStatusInfo = document.getElementById("keychainStatusInfo");
-  const guestLoginBtn = document.getElementById("guestLoginBtn");
-  const manualLogin = document.getElementById("manualLogin");
-  const manualLoginForm = document.getElementById("manualLoginForm");
-  const submitManualLogin = document.getElementById("submitManualLogin");
-  const logoutBtn = document.getElementById("logoutBtn");
-  const openLoginNavBtn = document.getElementById("openLoginNavBtn");
-  const navBlacklistBtn = document.getElementById("navBlacklistBtn");
+  const dialog = document.getElementById('loginModal');
+  const keychainForm = document.getElementById('keychainLoginForm');
+  const keychainUsername = document.getElementById('keychainUsername');
+  const submitKeychain = document.getElementById('btnSubmitKeychain');
+  const manualToggle = document.getElementById('manualLogin');
+  const manualForm = document.getElementById('manualLoginForm');
+  const manualUsername = document.getElementById('username');
+  const avatar = document.getElementById('userAvatarImg');
+  let signing = false;
+  let loginFlow = 0;
 
-  // Verifica se a extensão Keychain está presente ao carregar a página
-  waitForKeychain(1500).then((installed) => {
-    updateKeychainStatusBanner(installed);
+  function setManualOpen(open) {
+    manualForm.classList.toggle('hidden', !open);
+    manualToggle.setAttribute('aria-expanded', String(open));
+  }
+
+  function closeLogin(user) {
+    loginFlow++;
+    setCurrentUser(user);
+    localStorage.setItem('currentUser', JSON.stringify(user));
+    updateUserInfo();
+    dialog.classList.add('hidden');
+  }
+
+  avatar?.addEventListener('load', () => {
+    if (!avatar.getAttribute('src') || !currentUser) return;
+    avatar.classList.remove('hidden');
+    document.querySelector('.ui-avatar-initial')?.classList.add('hidden');
+  });
+  avatar?.addEventListener('error', () => {
+    avatar.classList.add('hidden');
+    if (currentUser) document.querySelector('.ui-avatar-initial')?.classList.remove('hidden');
   });
 
-  // Carrega usuário salvo no localStorage
-  const savedUser = localStorage.getItem("currentUser");
+  waitForKeychain(1500).then(updateKeychainStatusBanner);
+
+  const savedUser = localStorage.getItem('currentUser');
   if (savedUser) {
     try {
       const user = JSON.parse(savedUser);
+      if (!user || typeof user.username !== 'string' || !user.username.trim()) throw new TypeError('Invalid local profile');
       setCurrentUser(user);
-      if (loginModal) loginModal.classList.add("hidden");
+      dialog.classList.add('hidden');
       updateUserInfo();
-    } catch (e) {
-      localStorage.removeItem("currentUser");
+    } catch {
+      localStorage.removeItem('currentUser');
     }
   }
 
-  // Login com Hive Keychain
-  if (btnSubmitKeychain) {
-    btnSubmitKeychain.addEventListener("click", async () => {
-      const usernameVal = keychainUsernameInput?.value?.trim();
+  keychainForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (signing) return;
+    const username = keychainUsername.value.trim();
+    if (!username) {
+      showNotification('Enter your Hive username to sign in.', 'warning');
+      keychainUsername.focus();
+      return;
+    }
 
-      if (!usernameVal) {
-        showNotification("Enter your Hive username to authenticate.", "warning");
-        keychainUsernameInput?.focus();
-        return;
-      }
+    const label = submitKeychain.querySelector('span');
+    const icon = submitKeychain.querySelector('i');
+    const attempt = ++loginFlow;
+    signing = true;
+    submitKeychain.disabled = true;
+    submitKeychain.setAttribute('aria-busy', 'true');
+    label.textContent = 'Waiting for signature…';
+    icon.className = 'fas fa-spinner fa-spin';
+    try {
+      const session = await loginWithHiveKeychain(username);
+      if (attempt !== loginFlow || dialog.classList.contains('hidden')) return;
+      closeLogin(session);
+      showNotification(`Connected as @${session.username} with Hive Keychain.`, 'success');
+    } catch (error) {
+      if (attempt !== loginFlow || dialog.classList.contains('hidden')) return;
+      updateKeychainStatusBanner(isKeychainInstalled());
+      showNotification(`Could not connect: ${error.message || error}`, 'error');
+    } finally {
+      signing = false;
+      submitKeychain.disabled = false;
+      submitKeychain.removeAttribute('aria-busy');
+      label.textContent = 'Sign in with Keychain';
+      icon.className = 'fas fa-shield-halved';
+      if (attempt === loginFlow && !dialog.classList.contains('hidden')) submitKeychain.focus();
+    }
+  });
 
-      const originalText = btnSubmitKeychain.innerHTML;
-      btnSubmitKeychain.disabled = true;
-      btnSubmitKeychain.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Requesting signature...';
+  document.getElementById('guestLoginBtn')?.addEventListener('click', () => {
+    closeLogin({ username: 'guest', role: 'viewer', loginMethod: 'guest' });
+    showNotification('Browsing as a read-only guest.', 'info');
+  });
 
-      try {
-        const userSession = await loginWithHiveKeychain(usernameVal);
-        setCurrentUser(userSession);
-        localStorage.setItem("currentUser", JSON.stringify(userSession));
+  manualToggle.addEventListener('click', () => {
+    const open = manualForm.classList.contains('hidden');
+    setManualOpen(open);
+    if (open) manualUsername.focus();
+  });
 
-        if (loginModal) loginModal.classList.add("hidden");
-        updateUserInfo();
-        showNotification(
-          `Welcome, @${userSession.username}! Signed in successfully with Hive Keychain.`,
-          "success"
-        );
-      } catch (error) {
-        console.error("Hive Keychain sign-in error:", error);
-        showNotification(`Authentication failed: ${error.message || error}`, "error");
-      } finally {
-        btnSubmitKeychain.disabled = false;
-        btnSubmitKeychain.innerHTML = originalText;
-      }
-    });
-  }
+  manualForm.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const username = manualUsername.value.trim().toLowerCase().replace(/^@/, '');
+    if (!username) {
+      showNotification('Enter your Hive username.', 'warning');
+      manualUsername.focus();
+      return;
+    }
+    closeLogin({ username, role: 'moderator', loginMethod: 'manual' });
+    showNotification(`Using @${username} as your local profile.`, 'success');
+  });
 
-  // Permitir pressionar Enter no input do Keychain
-  if (keychainUsernameInput) {
-    keychainUsernameInput.addEventListener("keydown", (e) => {
-      if (e.key === "Enter") {
-        e.preventDefault();
-        btnSubmitKeychain?.click();
-      }
-    });
-  }
+  document.getElementById('logoutBtn')?.addEventListener('click', () => {
+    loginFlow++;
+    setCurrentUser(null);
+    localStorage.removeItem('currentUser');
+    updateUserInfo();
+    setManualOpen(false);
+    dialog.classList.remove('hidden');
+    showNotification('Signed out.', 'info');
+  });
 
-  // Modo Visitante / Convidado
-  if (guestLoginBtn) {
-    guestLoginBtn.addEventListener("click", () => {
-      const guestUser = {
-        username: "guest",
-        role: "viewer",
-        loginMethod: "guest",
-        avatar: "https://images.hive.blog/u/hive/avatar/small",
-      };
-      setCurrentUser(guestUser);
-      localStorage.setItem("currentUser", JSON.stringify(guestUser));
-      if (loginModal) loginModal.classList.add("hidden");
-      updateUserInfo();
-      showNotification("Guest mode enabled (read only)", "info");
-    });
-  }
-
-  // Toggle formulário manual
-  if (manualLogin && manualLoginForm) {
-    manualLogin.addEventListener("click", () => {
-      manualLoginForm.classList.toggle("hidden");
-    });
-  }
-
-  // Login manual de contingência
-  if (submitManualLogin) {
-    submitManualLogin.addEventListener("click", () => {
-      const usernameInput = document.getElementById("username");
-      const username = usernameInput ? usernameInput.value.trim().toLowerCase().replace(/^@/, '') : '';
-
-      if (username) {
-        const user = {
-          username: username,
-          role: "moderator",
-          loginMethod: "manual",
-          avatar: `https://images.hive.blog/u/${username}/avatar/small`,
-        };
-        setCurrentUser(user);
-        localStorage.setItem("currentUser", JSON.stringify(user));
-        if (loginModal) loginModal.classList.add("hidden");
-        updateUserInfo();
-        showNotification(`Signed in as @${username} (manual mode)`, "success");
-      } else {
-        showNotification("Enter your Hive username", "warning");
-      }
-    });
-  }
-
-  // Botão de Logout
-  if (logoutBtn) {
-    logoutBtn.addEventListener("click", () => {
-      setCurrentUser(null);
-      localStorage.removeItem("currentUser");
-      updateUserInfo();
-      if (loginModal) loginModal.classList.remove("hidden");
-      showNotification("Signed out successfully.", "info");
-    });
-  }
-
-  // Abrir modal de login pela navbar se deslogado
-  if (openLoginNavBtn) {
-    openLoginNavBtn.addEventListener("click", () => {
-      if (loginModal) loginModal.classList.remove("hidden");
-    });
-  }
-
-  // Botão de Blacklist On-Chain na navbar
-  if (navBlacklistBtn) {
-    navBlacklistBtn.addEventListener("click", () => {
-      openOnchainBlacklistModal();
-    });
-  }
-
-  // Permitir fechar o modal de login se o usuário quiser navegar primeiro
-  const closeLoginBtn = document.getElementById("closeLoginModalBtn");
-  if (closeLoginBtn) {
-    closeLoginBtn.addEventListener("click", () => {
-      if (loginModal) loginModal.classList.add("hidden");
-    });
-  }
+  document.getElementById('openLoginNavBtn')?.addEventListener('click', () => {
+    loginFlow++;
+    setManualOpen(false);
+    dialog.classList.remove('hidden');
+    if (isKeychainInstalled()) updateKeychainStatusBanner(true);
+  });
+  document.getElementById('navBlacklistBtn')?.addEventListener('click', () => openOnchainBlacklistModal());
 }
 
-/**
- * Atualiza o banner indicando se a extensão Hive Keychain foi detectada
- */
 function updateKeychainStatusBanner(installed) {
-  const statusEl = document.getElementById("keychainStatusInfo");
-  if (!statusEl) return;
-
-  if (installed) {
-    statusEl.innerHTML = `
-      <div class="keychain-detected">
-        <i class="fas fa-check-circle"></i>
-        <span>Hive Keychain extension detected and ready to use!</span>
-      </div>
-    `;
-  } else {
-    statusEl.innerHTML = `
-      <div class="keychain-not-detected">
-        <i class="fas fa-info-circle"></i>
-        <span>Hive Keychain extension not detected. If you are using an iframe preview, open the app in a new tab to allow access to Web3 extensions.</span>
-      </div>
-    `;
-  }
+  const status = document.getElementById('keychainStatusInfo');
+  if (!status) return;
+  status.dataset.state = installed ? 'ready' : 'no-extension';
+  status.querySelector('i').className = installed ? 'fas fa-circle-check' : 'fas fa-circle-info';
+  status.querySelector('span').textContent = installed
+    ? 'Hive Keychain is ready.'
+    : 'Hive Keychain not detected. Open this page in a browser with the extension enabled to sign in.';
 }
 
 /**
@@ -201,15 +157,40 @@ export function updateUserInfo() {
   const settingsBtn = document.getElementById("settingsBtn");
   const keychainBadge = document.getElementById("keychainBadge");
 
+  const avatarHost = document.getElementById('userProfileBadge');
+  let initials = avatarHost?.querySelector('.ui-avatar-initial');
+  if (avatarHost && !initials) {
+    initials = document.createElement('span');
+    initials.className = 'ui-avatar-initial hidden';
+    initials.setAttribute('aria-hidden', 'true');
+    avatarHost.prepend(initials);
+  }
+
   if (currentUser) {
     if (currentUserSpan) {
       currentUserSpan.textContent = `@${currentUser.username}`;
+      currentUserSpan.title = `@${currentUser.username}`;
     }
-
+    if (initials) {
+      initials.textContent = String(currentUser.username).replace(/^@/, '').slice(0, 2).toUpperCase() || 'H';
+      initials.classList.remove('hidden');
+    }
     if (userAvatarImg) {
-      const avatarUrl = currentUser.avatar || `https://images.hive.blog/u/${encodeURIComponent(currentUser.username)}/avatar/small`;
-      userAvatarImg.src = getProxiedImageUrl(avatarUrl, 96, 96) || '';
-      userAvatarImg.classList.remove("hidden");
+      userAvatarImg.classList.add('hidden');
+      const hiveAvatar = currentUser.loginMethod === 'guest'
+        ? ''
+        : `https://images.hive.blog/u/${encodeURIComponent(currentUser.username)}/avatar/small`;
+      const avatarUrl = hiveAvatar && getProxiedImageUrl(hiveAvatar, 96, 96);
+      if (avatarUrl) {
+        userAvatarImg.alt = '';
+        userAvatarImg.src = avatarUrl;
+        if (userAvatarImg.complete && userAvatarImg.naturalWidth > 0) {
+          userAvatarImg.classList.remove('hidden');
+          initials?.classList.add('hidden');
+        }
+      } else {
+        userAvatarImg.removeAttribute('src');
+      }
     }
 
     if (keychainBadge) {
@@ -227,10 +208,13 @@ export function updateUserInfo() {
   } else {
     if (currentUserSpan) {
       currentUserSpan.textContent = "Not signed in";
+      currentUserSpan.removeAttribute("title");
     }
 
+    initials?.classList.add("hidden");
     if (userAvatarImg) {
       userAvatarImg.classList.add("hidden");
+      userAvatarImg.removeAttribute("src");
     }
 
     if (keychainBadge) {
