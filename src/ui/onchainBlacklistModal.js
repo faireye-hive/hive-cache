@@ -1,754 +1,470 @@
-// src/ui/onchainBlacklistModal.js
-
 import { currentUser } from '../config.js';
+import { isKeychainInstalled, broadcastBlacklistUser, broadcastFollowBlacklist, getOnchainBlacklistHistory } from '../blockchain/hiveKeychain.js';
+import { normalizeHiveAccount } from '../api/hafStatsService.js';
 import {
-  isKeychainInstalled,
-  broadcastBlacklistUser,
-  broadcastFollowBlacklist,
-  getOnchainBlacklistHistory,
-} from '../blockchain/hiveKeychain.js';
-import {
-  isAccountOnchainBlacklisted,
-  getPersonalBlacklist,
-  getFollowedBlacklists,
-  getShouldIncludeFollowed,
-  setShouldIncludeFollowed,
-  getBlacklistObserver,
-  setBlacklistObserver,
-  syncOnchainBlacklist,
-  getOnchainBlacklistedCount,
-  subscribeToBlacklistUpdates,
-  getAccountBlacklistDetails,
+  getPersonalBlacklist, getFollowedBlacklists, getShouldIncludeFollowed, setShouldIncludeFollowed,
+  getBlacklistObserver, syncOnchainBlacklist, getOnchainBlacklistedCount, subscribeToBlacklistUpdates,
 } from '../api/onchainBlacklistService.js';
 import { showNotification } from './notifications.js';
 import { escapeHTML } from '../utils/helpers.js';
 import { getProxiedImageUrl } from '../utils/imageProxy.js';
 import { refreshPostsDisplay } from './domHelpers.js';
 
-let activeTargetAccount = '';
+const get = id => document.getElementById(id);
+const tabs = [
+  ['tabBlacklistBroadcast', 'blacklistBroadcastContent'],
+  ['tabBlacklistPersonal', 'blacklistHistoryContent'],
+  ['tabBlacklistFollowed', 'blacklistFollowedContent'],
+];
+let signing = false;
+let loadingLists = false;
 
-/**
- * Inicializa os event listeners do modal de Blacklist On-Chain
- */
+const signer = () => currentUser?.loginMethod === 'keychain' ? normalizeHiveAccount(currentUser.username) : null;
+const keychainReady = () => isKeychainInstalled() && typeof window.hive_keychain?.requestCustomJson === 'function';
+const canEditObservedList = () => Boolean(signer() && keychainReady() && signer() === normalizeHiveAccount(getBlacklistObserver()));
+
+function status(id, message = '', tone = 'info') {
+  const element = get(id);
+  if (!element) return;
+  element.textContent = message;
+  element.dataset.tone = tone;
+  element.hidden = !message;
+}
+
+function authFeedback() {
+  const auth = get('blacklistAuthWarning');
+  const submit = get('submitBlacklistBroadcast');
+  const follow = get('btnFollowNewBlacklist');
+  const ready = keychainReady();
+  const username = signer();
+  auth.dataset.tone = ready && username ? 'ready' : 'warning';
+  auth.textContent = !ready ? 'Hive Keychain is unavailable. You can still read public lists.'
+    : !username ? 'Read-only session. Sign in with Hive Keychain to change a list.'
+    : `Signing account: @${username}`;
+  submit.disabled = !ready || signing;
+  follow.disabled = !ready || signing;
+  submit.textContent = !ready ? 'Keychain required' : !username ? 'Sign in with Keychain' : 'Review in Keychain';
+  follow.textContent = !ready ? 'Keychain required' : !username ? 'Sign in with Keychain' : 'Review follow in Keychain';
+  const followAuthority = get('blacklistFollowAuthority');
+  if (followAuthority) followAuthority.textContent = ready && username
+    ? `Following a list publishes a transaction as @${username}.`
+    : 'Following and unfollowing on Hive require a signed-in Keychain account.';
+}
+
+function closeModal() {
+  if (!signing) get('onchainBlacklistModal').classList.add('hidden');
+}
+
+function openLogin() {
+  closeModal();
+  get('loginModal')?.classList.remove('hidden');
+}
+
+function setSigning(busy) {
+  signing = busy;
+  const modal = get('onchainBlacklistModal');
+  if (busy) modal.setAttribute('aria-busy', 'true');
+  else modal.removeAttribute('aria-busy');
+  for (const button of modal.querySelectorAll('.close-modal, .btn-close-blacklist')) button.disabled = busy;
+  for (const control of modal.querySelectorAll('#blacklistBroadcastForm :is(input, textarea, select), #followBlacklistForm input')) control.disabled = busy;
+  authFeedback();
+}
+
+function switchTab(index, focus = false) {
+  tabs.forEach(([tabId, panelId], i) => {
+    const tab = get(tabId);
+    const active = i === index;
+    tab.setAttribute('aria-selected', String(active));
+    tab.classList.toggle('active', active);
+    tab.tabIndex = active ? 0 : -1;
+    get(panelId).hidden = !active;
+    if (active && focus) tab.focus();
+  });
+  if (index === 1) renderPersonalBlacklist();
+  if (index === 2) renderFollowedBlacklists();
+}
+
+function refreshVisibleLists() {
+  renderPersonalBlacklist();
+  renderFollowedBlacklists();
+  refreshPostsDisplay();
+  updateHeaderBlacklistBadge();
+}
+
 export function initOnchainBlacklistModal() {
-  const modal = document.getElementById('onchainBlacklistModal');
+  const modal = get('onchainBlacklistModal');
   if (!modal) return;
-
-  const targetInput = document.getElementById('blacklistTargetUser');
-  const reasonSelect = document.getElementById('blacklistReason');
-  const customReasonInput = document.getElementById('blacklistCustomReason');
-  const severitySelect = document.getElementById('blacklistSeverity');
-  const protocolSelect = document.getElementById('blacklistProtocol');
-  const notesTextarea = document.getElementById('blacklistNotes');
-  const submitBtn = document.getElementById('submitBlacklistBroadcast');
-  const observerInput = document.getElementById('blacklistObserverInput');
-  const syncBridgeBtn = document.getElementById('btnSyncFromBridgeApi');
-  const historySearch = document.getElementById('blacklistHistorySearch');
-
-  // Abas do Modal
-  const tabBroadcast = document.getElementById('tabBlacklistBroadcast');
-  const tabPersonal = document.getElementById('tabBlacklistPersonal');
-  const tabFollowed = document.getElementById('tabBlacklistFollowed');
-
-  const contentBroadcast = document.getElementById('blacklistBroadcastContent');
-  const contentPersonal = document.getElementById('blacklistHistoryContent');
-  const contentFollowed = document.getElementById('blacklistFollowedContent');
-
-  // Toggle e formulário de listas seguidas
-  const toggleIncludeFollowed = document.getElementById('toggleIncludeFollowed');
-  const newFollowAccountInput = document.getElementById('newFollowBlacklistAccount');
-  const btnFollowNew = document.getElementById('btnFollowNewBlacklist');
-
-  if (toggleIncludeFollowed) {
-    toggleIncludeFollowed.checked = getShouldIncludeFollowed();
-    toggleIncludeFollowed.addEventListener('change', (e) => {
-      setShouldIncludeFollowed(e.target.checked);
-      refreshPostsDisplay();
-      updateHeaderBlacklistBadge();
-      showNotification(
-        e.target.checked
-          ? 'Accounts from followed blacklists are included in the moderation filter.'
-          : 'Only your personal blacklist is active in the moderation filter.',
-        'info'
-      );
-    });
+  const form = get('blacklistBroadcastForm');
+  for (const field of form.querySelectorAll('input, select, textarea')) {
+    field.addEventListener('input', updateLiveJsonPreview);
+    field.addEventListener('change', updateLiveJsonPreview);
   }
-
-  if (btnFollowNew) {
-    btnFollowNew.addEventListener('click', async () => {
-      const targetAccount = (newFollowAccountInput?.value || '')
-        .trim()
-        .toLowerCase()
-        .replace(/^@/, '');
-
-      if (!targetAccount) {
-        showNotification('Enter the username of the blacklist you want to follow.', 'warning');
-        return;
-      }
-
-      if (!currentUser) {
-        showNotification('You must be signed in to Hive with Keychain.', 'error');
-        return;
-      }
-
-      try {
-        btnFollowNew.disabled = true;
-        btnFollowNew.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Broadcasting...';
-
-        await broadcastFollowBlacklist({
-          targetListAccount: targetAccount,
-          action: 'follow_blacklist',
-        });
-
-        showNotification(`Success! You are now following @${targetAccount}'s on-chain blacklist!`, 'success');
-        if (newFollowAccountInput) newFollowAccountInput.value = '';
-
-        // Sincroniza novamente para atualizar a lista
-        await syncOnchainBlacklist(getBlacklistObserver(), true);
-        renderFollowedBlacklists();
-        refreshPostsDisplay();
-        updateHeaderBlacklistBadge();
-      } catch (err) {
-        console.error('Error following blacklist:', err);
-        showNotification(`Failed to follow blacklist: ${err.message || err}`, 'error');
-      } finally {
-        btnFollowNew.disabled = false;
-        btnFollowNew.innerHTML = '<i class="fas fa-user-plus"></i> Follow List (Keychain)';
-      }
-    });
-  }
-
-  if (observerInput) {
-    observerInput.value = getBlacklistObserver();
-    observerInput.addEventListener('change', () => {
-      if (observerInput.value.trim()) {
-        setBlacklistObserver(observerInput.value.trim());
-      }
-    });
-  }
-
-  if (syncBridgeBtn) {
-    syncBridgeBtn.addEventListener('click', async () => {
-      const obs = (observerInput?.value || getBlacklistObserver()).trim();
-      setBlacklistObserver(obs);
-      try {
-        syncBridgeBtn.disabled = true;
-        syncBridgeBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Syncing...';
-        const res = await syncOnchainBlacklist(obs, true);
-        showNotification(
-          `Synced ${res.personalCount} personal accounts and ${res.followedListsCount} followed lists for @${obs}.`,
-          'success'
-        );
-        renderPersonalBlacklist();
-        renderFollowedBlacklists();
-        refreshPostsDisplay();
-        updateHeaderBlacklistBadge();
-      } catch (err) {
-        console.error('Bridge sync error:', err);
-        showNotification(`Sync error: ${err.message || err}`, 'error');
-      } finally {
-        syncBridgeBtn.disabled = false;
-        syncBridgeBtn.innerHTML = '<i class="fas fa-sync-alt"></i> Sync (bridge.get_follow_list)';
-      }
-    });
-  }
-
-  if (historySearch) {
-    historySearch.addEventListener('input', () => {
-      renderPersonalBlacklist();
-    });
-  }
-
-  // Navegação entre abas
-  function switchTab(activeTab, activeContent) {
-    [tabBroadcast, tabPersonal, tabFollowed].forEach((t) => t?.classList.remove('active'));
-    [contentBroadcast, contentPersonal, contentFollowed].forEach((c) => c?.classList.add('hidden'));
-
-    activeTab?.classList.add('active');
-    activeContent?.classList.remove('hidden');
-  }
-
-  if (tabBroadcast) {
-    tabBroadcast.addEventListener('click', () => {
-      switchTab(tabBroadcast, contentBroadcast);
-    });
-  }
-
-  if (tabPersonal) {
-    tabPersonal.addEventListener('click', () => {
-      switchTab(tabPersonal, contentPersonal);
-      renderPersonalBlacklist();
-    });
-  }
-
-  if (tabFollowed) {
-    tabFollowed.addEventListener('click', () => {
-      switchTab(tabFollowed, contentFollowed);
-      renderFollowedBlacklists();
-    });
-  }
-
-  // Mudança do motivo pré-definido
-  if (reasonSelect && customReasonInput) {
-    reasonSelect.addEventListener('change', () => {
-      if (reasonSelect.value === 'Other') {
-        customReasonInput.classList.remove('hidden');
-        customReasonInput.focus();
-      } else {
-        customReasonInput.classList.add('hidden');
-      }
-      updateLiveJsonPreview();
-    });
-  }
-
-  // Atualização em tempo real do preview do payload JSON
-  [targetInput, customReasonInput, severitySelect, protocolSelect, notesTextarea].forEach((el) => {
-    if (el) {
-      el.addEventListener('input', updateLiveJsonPreview);
-      el.addEventListener('change', updateLiveJsonPreview);
+  for (const id of ['blacklistBroadcastForm', 'followBlacklistForm']) {
+    const signingForm = get(id);
+    // Let a read-only visitor open sign-in, even before entering a target.
+    for (const button of signingForm.querySelectorAll('button[type="submit"]')) {
+      button.addEventListener('click', event => {
+        if (!signer() && keychainReady()) {
+          event.preventDefault();
+          openLogin();
+        }
+      });
     }
+  }
+  form.addEventListener('submit', handleBlacklistSubmit);
+  get('blacklistObserverForm').addEventListener('submit', handleReadLists);
+  get('followBlacklistForm').addEventListener('submit', handleFollow);
+  get('blacklistHistorySearch').addEventListener('input', renderPersonalBlacklist);
+
+  const toggle = get('toggleIncludeFollowed');
+  toggle.checked = getShouldIncludeFollowed();
+  toggle.addEventListener('change', event => {
+    setShouldIncludeFollowed(event.target.checked);
+    refreshPostsDisplay();
+    updateHeaderBlacklistBadge();
+    status('blacklistFollowStatus', 'Workspace filter updated. Nothing was published.');
   });
 
-  // Botão de Transmissão
-  if (submitBtn) {
-    submitBtn.addEventListener('click', handleBlacklistSubmit);
-  }
-
-  // Fechar modal
-  modal.querySelectorAll('.close-modal, .btn-close-blacklist').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      modal.classList.add('hidden');
+  tabs.forEach(([tabId], index) => {
+    const tab = get(tabId);
+    tab.addEventListener('click', () => switchTab(index));
+    tab.addEventListener('keydown', event => {
+      const offset = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : null;
+      if (offset === null && !['Home', 'End'].includes(event.key)) return;
+      event.preventDefault();
+      const next = offset !== null ? (index + tabs.length + offset) % tabs.length : event.key === 'Home' ? 0 : tabs.length - 1;
+      switchTab(next, true);
     });
   });
 
-  modal.addEventListener('click', (e) => {
-    if (e.target === modal) {
-      modal.classList.add('hidden');
-    }
-  });
-
-  // Inscreve para atualizar badges
+  for (const button of modal.querySelectorAll('.close-modal, .btn-close-blacklist')) button.addEventListener('click', closeModal);
+  modal.addEventListener('click', event => { if (event.target === modal) closeModal(); });
   subscribeToBlacklistUpdates(() => {
     updateHeaderBlacklistBadge();
     updateModalBadges();
   });
-
   updateHeaderBlacklistBadge();
   updateModalBadges();
 }
 
-/**
- * Atualiza os números nos badges do modal
- */
 export function updateModalBadges() {
   const personalCount = getPersonalBlacklist().length;
-  const followedLists = getFollowedBlacklists().length;
-
-  const countBadge1 = document.getElementById('historyAccountsCount');
-  const countBadge2 = document.getElementById('personalAccountsCount');
-  const countFollowedBadge = document.getElementById('followedListsCountBadge');
-
-  if (countBadge1) countBadge1.textContent = String(personalCount);
-  if (countBadge2) countBadge2.textContent = String(personalCount);
-  if (countFollowedBadge) countFollowedBadge.textContent = String(followedLists);
+  const followedCount = getFollowedBlacklists().length;
+  for (const id of ['historyAccountsCount', 'personalAccountsCount']) {
+    if (get(id)) get(id).textContent = String(personalCount);
+  }
+  if (get('followedListsCountBadge')) get('followedListsCountBadge').textContent = String(followedCount);
 }
 
-/**
- * Atualiza o badge de contador no cabeçalho
- */
 export function updateHeaderBlacklistBadge() {
-  const badge = document.getElementById('headerBlacklistCountBadge');
-  if (badge) {
-    badge.textContent = String(getOnchainBlacklistedCount());
-  }
+  const badge = get('headerBlacklistCountBadge');
+  if (badge) badge.textContent = String(getOnchainBlacklistedCount());
 }
 
-/**
- * Atualiza a prévia interativa do JSON que será transmitido à blockchain
- */
+function draft() {
+  const reasonChoice = get('blacklistReason').value;
+  return {
+    targetUser: normalizeHiveAccount(get('blacklistTargetUser').value),
+    reason: reasonChoice === 'Other' ? get('blacklistCustomReason').value.trim() : reasonChoice,
+    protocol: get('blacklistProtocol').value,
+    severity: get('blacklistSeverity').value,
+    notes: get('blacklistNotes').value.trim(),
+  };
+}
+
 export function updateLiveJsonPreview() {
-  const previewElement = document.getElementById('blacklistJsonPreview');
-  if (!previewElement) return;
-
-  const targetUser = (document.getElementById('blacklistTargetUser')?.value || 'BlacklistedUsername')
-    .trim()
-    .toLowerCase()
-    .replace(/^@/, '');
-  const broadcaster = currentUser?.username || 'sm-silva';
-  const reasonSelect = document.getElementById('blacklistReason')?.value || 'Spam / Post Flood';
-  const customReason = document.getElementById('blacklistCustomReason')?.value || '';
-  const reason = reasonSelect === 'Other' && customReason ? customReason : reasonSelect;
-  const severity = document.getElementById('blacklistSeverity')?.value || 'high';
-  const protocol = document.getElementById('blacklistProtocol')?.value || 'follow';
-  const notes = document.getElementById('blacklistNotes')?.value || '';
-
-  const timestamp = new Date().toISOString();
-
-  let previewObj = {};
-
-  if (protocol === 'follow') {
-    previewObj = {
-      operation: 'custom_json',
-      required_auths: [],
-      required_posting_auths: [broadcaster],
-      id: 'follow',
-      json: JSON.stringify([
-        'follow',
-        {
-          follower: broadcaster,
-          following: targetUser || 'BlacklistedUsername',
-          what: ['blacklist'],
-          blacklist_description: reason,
-        },
-      ]),
-    };
-  } else if (protocol === 'hive_moderation') {
-    previewObj = {
-      operation: 'custom_json',
-      required_auths: [],
-      required_posting_auths: [broadcaster],
-      id: 'hive_moderation',
-      json: JSON.stringify({
-        app: 'hive-moderation-dashboard/1.0',
-        action: 'blacklist',
-        account: targetUser || 'BlacklistedUsername',
-        reason: reason,
-        blacklist_description: reason,
-        severity: severity,
-        notes: notes,
-        moderator: broadcaster,
-        timestamp: timestamp,
-      }),
-    };
-  } else {
-    previewObj = {
-      description: 'Dual broadcast (universal follow with blacklist_description + moderation protocol)',
-      operacao_1_universal: {
-        operation: 'custom_json',
-        id: 'follow',
-        json: JSON.stringify([
-          'follow',
-          {
-            follower: broadcaster,
-            following: targetUser || 'BlacklistedUsername',
-            what: ['blacklist'],
-            blacklist_description: reason,
-          },
-        ]),
-      },
-      operacao_2_moderacao: {
-        operation: 'custom_json',
-        id: 'hive_moderation',
-        json: JSON.stringify({
-          app: 'hive-moderation-dashboard/1.0',
-          action: 'blacklist',
-          account: targetUser || 'BlacklistedUsername',
-          reason: reason,
-          blacklist_description: reason,
-          severity: severity,
-          notes: notes,
-          moderator: broadcaster,
-          timestamp: timestamp,
-        }),
-      },
-    };
+  const preview = get('blacklistJsonPreview');
+  if (!preview) return;
+  const custom = get('blacklistReason').value === 'Other';
+  get('blacklistCustomReasonField').hidden = !custom;
+  get('blacklistCustomReason').required = custom;
+  const { targetUser, reason, protocol, severity, notes } = draft();
+  const username = signer();
+  get('blacklistNotesScope').textContent = protocol === 'follow'
+    ? 'With the standard protocol, notes are saved only in this browser.'
+    : 'Notes and severity become public in the moderation record. Do not include private information.';
+  const operations = [];
+  const template = (id, payload) => ({
+    operation: 'custom_json', required_auths: [], required_posting_auths: username ? [username] : [],
+    id, json: JSON.stringify(payload),
+  });
+  if (protocol !== 'hive_moderation') {
+    operations.push(template('follow', ['follow', {
+      follower: username || '(your account)', following: targetUser || '(target account)',
+      what: ['blacklist'], blacklist_description: reason || '(reason)',
+    }]));
   }
-
-  previewElement.textContent = JSON.stringify(previewObj, null, 2);
+  if (protocol !== 'follow') {
+    operations.push(template('hive_moderation', {
+      app: 'hive-moderation-dashboard/1.0', action: 'blacklist',
+      account: targetUser || '(target account)', reason: reason || '(reason)',
+      blacklist_description: reason || '(reason)', severity, notes,
+      moderator: username || '(your account)', timestamp: '(set when signed)',
+    }));
+  }
+  preview.textContent = JSON.stringify(operations.length === 1 ? operations[0] : operations, null, 2);
 }
 
-/**
- * Abre o modal de Blacklist On-Chain preenchendo os dados do alvo
- */
 export function openOnchainBlacklistModal(targetAccount = '', options = {}) {
-  const modal = document.getElementById('onchainBlacklistModal');
-  if (!modal) return;
-
-  activeTargetAccount = String(targetAccount || '').trim().replace(/^@/, '');
-
-  const targetInput = document.getElementById('blacklistTargetUser');
-  if (targetInput) {
-    targetInput.value = activeTargetAccount;
-  }
-
-  const reasonSelect = document.getElementById('blacklistReason');
-  if (reasonSelect && options.reason) {
-    let matched = false;
-    for (let i = 0; i < reasonSelect.options.length; i++) {
-      if (reasonSelect.options[i].value === options.reason) {
-        reasonSelect.selectedIndex = i;
-        matched = true;
-        break;
-      }
-    }
-    if (!matched) {
-      reasonSelect.value = 'Other';
-      const customInput = document.getElementById('blacklistCustomReason');
-      if (customInput) {
-        customInput.classList.remove('hidden');
-        customInput.value = options.reason;
-      }
+  const modal = get('onchainBlacklistModal');
+  if (!modal || signing) return;
+  const form = get('blacklistBroadcastForm');
+  form.reset();
+  for (const detail of form.querySelectorAll('details')) detail.open = false;
+  get('blacklistTargetUser').value = normalizeHiveAccount(targetAccount) || '';
+  if (options.reason) {
+    const reason = get('blacklistReason');
+    if ([...reason.options].some(option => option.value === options.reason)) reason.value = options.reason;
+    else {
+      reason.value = 'Other';
+      get('blacklistCustomReason').value = String(options.reason).slice(0, 140);
     }
   }
-
-  const severitySelect = document.getElementById('blacklistSeverity');
-  if (severitySelect && options.severity) {
-    severitySelect.value = options.severity;
+  if (options.severity && ['low', 'medium', 'high'].includes(options.severity)) get('blacklistSeverity').value = options.severity;
+  if (options.notes) {
+    get('blacklistNotes').value = String(options.notes).slice(0, 500);
+    form.querySelector('details').open = true;
   }
-
-  const notesTextarea = document.getElementById('blacklistNotes');
-  if (notesTextarea && options.notes) {
-    notesTextarea.value = options.notes;
-  }
-
-  const observerInput = document.getElementById('blacklistObserverInput');
-  if (observerInput) {
-    observerInput.value = getBlacklistObserver();
-  }
-
+  get('blacklistObserverInput').value = getBlacklistObserver();
+  get('blacklistHistorySearch').value = '';
+  get('followBlacklistForm').reset();
+  for (const id of ['blacklistActionStatus', 'blacklistReadStatus', 'blacklistFollowStatus']) status(id);
+  authFeedback();
   updateLiveJsonPreview();
-  renderPersonalBlacklist();
-  renderFollowedBlacklists();
   updateModalBadges();
-
-  document.getElementById('tabBlacklistBroadcast')?.click();
+  switchTab(0);
   modal.classList.remove('hidden');
 }
 
-/**
- * Manipula a submissão do formulário de transmissão
- */
-async function handleBlacklistSubmit() {
-  const targetUser = (document.getElementById('blacklistTargetUser')?.value || '')
-    .trim()
-    .toLowerCase()
-    .replace(/^@/, '');
-  const reasonSelect = document.getElementById('blacklistReason')?.value || 'Spam / Post Flood';
-  const customReason = document.getElementById('blacklistCustomReason')?.value || '';
-  const reason = reasonSelect === 'Other' && customReason ? customReason : reasonSelect;
-  const severity = document.getElementById('blacklistSeverity')?.value || 'high';
-  const protocol = document.getElementById('blacklistProtocol')?.value || 'follow';
-  const notes = document.getElementById('blacklistNotes')?.value || '';
-  const submitBtn = document.getElementById('submitBlacklistBroadcast');
-
-  if (!currentUser) {
-    showNotification('Sign in to your Hive account before broadcasting.', 'error');
+async function handleReadLists(event) {
+  event.preventDefault();
+  if (loadingLists) return;
+  const observer = normalizeHiveAccount(get('blacklistObserverInput').value || getBlacklistObserver());
+  if (!observer) {
+    status('blacklistReadStatus', 'Enter a valid Hive account to load its public list.', 'error');
     return;
   }
-
-  if (!isKeychainInstalled()) {
-    showNotification('Hive Keychain extension not detected.', 'error');
-    return;
-  }
-
-  if (!targetUser) {
-    showNotification('Enter the username of the account to blacklist.', 'warning');
-    return;
-  }
-
+  loadingLists = true;
+  const button = get('btnSyncFromBridgeApi');
+  button.disabled = true;
+  button.textContent = 'Loading from Hive…';
+  status('blacklistReadStatus', `Reading @${observer}’s public lists…`);
   try {
-    if (submitBtn) {
-      submitBtn.disabled = true;
-      submitBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Broadcasting with Keychain...';
-    }
-
-    const res = await broadcastBlacklistUser({
-      targetUser: targetUser,
-      action: 'blacklist',
-      reason: reason,
-      severity: severity,
-      notes: notes,
-      protocol: protocol,
-    });
-
-    showNotification(
-      `Success! @${res.target} was added to the blacklist with reason "${reason}" via Keychain!`,
-      'success'
-    );
-
-    refreshPostsDisplay();
-    updateHeaderBlacklistBadge();
-    updateModalBadges();
-
-    // Alterna para a aba de blacklist pessoal
-    document.getElementById('tabBlacklistPersonal')?.click();
+    const result = await syncOnchainBlacklist(observer, true);
+    refreshVisibleLists();
+    status('blacklistReadStatus', `Loaded ${result.personalCount} entries for @${observer}. Followed-list counts reflect what Hive returned.`, 'ready');
   } catch (error) {
-    console.error('Blacklist broadcast error:', error);
-    showNotification(`Broadcast failed: ${error.message || error}`, 'error');
+    status('blacklistReadStatus', `Could not refresh this list. Previous entries are unchanged. ${error.message || error}`, 'error');
   } finally {
-    if (submitBtn) {
-      submitBtn.disabled = false;
-      submitBtn.innerHTML = '<i class="fas fa-shield-alt"></i> Broadcast to Blockchain with Keychain';
+    loadingLists = false;
+    button.disabled = false;
+    button.textContent = 'Refresh from Hive';
+  }
+}
+
+async function handleBlacklistSubmit(event) {
+  event.preventDefault();
+  if (signing || !keychainReady()) return;
+  if (!signer()) { openLogin(); return; }
+  const payload = draft();
+  if (!payload.targetUser || !payload.reason || payload.targetUser === signer() || payload.reason.length > 140 || payload.notes.length > 500) {
+    status('blacklistActionStatus', 'Enter a valid account other than your own and a short public reason.', 'error');
+    return;
+  }
+  const { targetUser, protocol } = payload;
+  if (!['follow', 'both', 'hive_moderation'].includes(protocol)) return;
+  try {
+    setSigning(true);
+    get('submitBlacklistBroadcast').textContent = 'Waiting for Keychain…';
+    status('blacklistActionStatus', protocol === 'both'
+      ? `Review two separate Keychain approvals for @${targetUser}.`
+      : `Review the transaction for @${targetUser} in Keychain.`);
+    await broadcastBlacklistUser({ ...payload, action: 'blacklist' });
+    const message = protocol === 'hive_moderation'
+      ? `Keychain reported a moderation record for @${targetUser}. Your standard blacklist was not changed.`
+      : `Keychain reported @${targetUser} added to your public blacklist.`;
+    get('blacklistTargetUser').value = '';
+    updateLiveJsonPreview();
+    status('blacklistActionStatus', message, 'ready');
+    refreshVisibleLists();
+    showNotification(message, 'success');
+  } catch (error) {
+    const partial = protocol === 'both' ? ' One operation may already have been broadcast; check your list before retrying.' : '';
+    status('blacklistActionStatus', `Keychain did not confirm the complete action.${partial} ${error.message || error}`, 'error');
+  } finally {
+    setSigning(false);
+  }
+}
+
+async function handleFollow(event) {
+  event.preventDefault();
+  if (signing || !keychainReady()) return;
+  if (!signer()) { openLogin(); return; }
+  const target = normalizeHiveAccount(get('newFollowBlacklistAccount').value);
+  if (!target || target === signer()) {
+    status('blacklistFollowStatus', 'Enter the Hive account of another list owner.', 'error');
+    return;
+  }
+  if (canEditObservedList() && getFollowedBlacklists().some(list => normalizeHiveAccount(list?.name) === target)) {
+    status('blacklistFollowStatus', `You already follow @${target}’s list.`);
+    return;
+  }
+  await changeFollow(target, 'follow_blacklist');
+}
+
+async function changeFollow(target, action) {
+  if (signing || !signer() || !keychainReady()) return;
+  const isFollow = action === 'follow_blacklist';
+  const owner = signer();
+  const viewMatches = normalizeHiveAccount(getBlacklistObserver()) === owner;
+  try {
+    setSigning(true);
+    get('btnFollowNewBlacklist').textContent = 'Waiting for Keychain…';
+    status('blacklistFollowStatus', `Review the ${isFollow ? 'follow' : 'unfollow'} for @${target} in Keychain.`);
+    await broadcastFollowBlacklist({ targetListAccount: target, action });
+  } catch (error) {
+    status('blacklistFollowStatus', `Keychain did not confirm this change. ${error.message || error}`, 'error');
+    return;
+  } finally {
+    setSigning(false);
+  }
+
+  if (isFollow) get('newFollowBlacklistAccount').value = '';
+  const reported = `Keychain reported the ${isFollow ? 'follow' : 'unfollow'} for @${target}.`;
+  status('blacklistFollowStatus', reported + (viewMatches ? '' : ` This panel is showing another account; load @${owner} to see your lists.`), 'ready');
+  if (viewMatches && normalizeHiveAccount(getBlacklistObserver()) === owner && !loadingLists) {
+    loadingLists = true;
+    const refresh = get('btnSyncFromBridgeApi');
+    refresh.disabled = true;
+    try {
+      await syncOnchainBlacklist(owner, true);
+      refreshVisibleLists();
+    } catch (error) {
+      status('blacklistFollowStatus', `${reported} The list could not be refreshed yet: ${error.message || error}`, 'warning');
+    } finally {
+      refresh.disabled = false;
+      loadingLists = false;
     }
   }
 }
 
-/**
- * Renderiza a lista de contas na blacklist pessoal do observador
- */
-export function renderPersonalBlacklist() {
-  const container = document.getElementById('onchainBlacklistHistoryList');
-  if (!container) return;
-
-  const searchQuery = (document.getElementById('blacklistHistorySearch')?.value || '').toLowerCase().trim();
-  const personalAccounts = getPersonalBlacklist();
-  const localHistory = getOnchainBlacklistHistory();
-
-  const accountsMap = new Map();
-
-  // 1. Contas da API bridge.get_follow_list do observer
-  personalAccounts.forEach((item) => {
-    const name = (typeof item === 'string' ? item : item.name).toLowerCase().trim();
-    accountsMap.set(name, {
-      account: name,
-      source: 'bridge_api',
-      reason: item.blacklist_description || 'Blacklist on-chain',
-      severity: 'high',
-      protocol: 'follow',
-      timestamp: null,
-    });
-  });
-
-  // 2. Sobrepõe com metadados locais de transmissão recente
-  localHistory.forEach((item) => {
-    const name = item.account.toLowerCase().trim();
-    accountsMap.set(name, {
-      ...accountsMap.get(name),
-      account: name,
-      source: 'local_broadcast',
-      reason: item.reason || accountsMap.get(name)?.reason || 'Blacklist on-chain',
-      severity: item.severity || 'high',
-      protocol: item.protocol || 'follow',
-      notes: item.notes || '',
-      timestamp: item.timestamp,
-      moderator: item.moderator,
-    });
-  });
-
-  let accounts = Array.from(accountsMap.values());
-
-  if (searchQuery) {
-    accounts = accounts.filter(
-      (a) => a.account.includes(searchQuery) || (a.reason && a.reason.toLowerCase().includes(searchQuery))
-    );
-  }
-
-  updateModalBadges();
-
-  if (accounts.length === 0) {
-    container.innerHTML = `
-      <div class="empty-state-box" style="text-align: center; padding: 24px; color: #6b7280;">
-        <i class="fas fa-user-shield" style="font-size: 2.2rem; color: #9ca3af; margin-bottom: 8px;"></i>
-        <p style="font-weight: 500; margin: 4px 0;">${searchQuery ? 'No accounts match this filter.' : 'Your personal blacklist is empty.'}</p>
-        <span style="font-size: 0.82rem; color: #64748b;">
-          Click "Sync (bridge.get_follow_list)" to load accounts, or use the "Broadcast" tab to add accounts.
-        </span>
-      </div>
-    `;
-    return;
-  }
-
-  const itemsHtml = accounts
-    .map((item) => {
-      const dateStr = item.timestamp ? new Date(item.timestamp).toLocaleString('en-US') : 'On-Chain';
-
-      return `
-        <div class="blacklist-history-card" data-account="${escapeHTML(item.account)}">
-          <div class="bl-card-left">
-            <img class="bl-user-avatar" src="${escapeHTML(getProxiedImageUrl(`https://images.hive.blog/u/${encodeURIComponent(item.account)}/avatar/small`, 96, 96))}" alt="@${escapeHTML(item.account)}" loading="lazy" referrerpolicy="no-referrer" />
-            <div class="bl-user-info">
-              <div class="bl-user-name">
-                <strong>@${escapeHTML(item.account)}</strong>
-                <span class="badge-blacklisted-flair"><i class="fas fa-ban"></i> BLACKLISTED</span>
-                <span class="bl-protocol-badge">${item.source === 'bridge_api' ? 'Hive Blockchain' : 'Keychain Local'}</span>
-              </div>
-              <div class="bl-reason">
-                <strong>blacklist_description:</strong> 
-                <span style="color: #b91c1c; font-weight: 500;">${escapeHTML(item.reason || 'Spam / Abuse')}</span>
-              </div>
-              ${item.notes ? `<div class="bl-notes"><strong>Notes:</strong> "${escapeHTML(item.notes)}"</div>` : ''}
-              <div class="bl-meta">
-                <span><i class="far fa-clock"></i> ${dateStr}</span>
-                ${item.moderator ? `<span><i class="fas fa-user-shield"></i> Moderator: @${escapeHTML(item.moderator)}</span>` : ''}
-              </div>
-            </div>
-          </div>
-          <div class="bl-card-right">
-            <a href="https://peakd.com/@${escapeHTML(item.account)}" target="_blank" rel="noopener noreferrer" class="btn-icon" title="View profile on PeakD">
-              <i class="fas fa-external-link-alt"></i>
-            </a>
-            <a href="https://hiveblocks.com/@${escapeHTML(item.account)}" target="_blank" rel="noopener noreferrer" class="btn-icon" title="View on HiveBlocks">
-              <i class="fas fa-cube"></i>
-            </a>
-            <button class="btn-small btn-outline-danger unblacklist-btn" data-account="${escapeHTML(item.account)}" title="Remove from on-chain blacklist (broadcast un-blacklist)">
-              <i class="fas fa-undo"></i> Remove
-            </button>
-          </div>
-        </div>
-      `;
-    })
-    .join('');
-
-  container.innerHTML = itemsHtml;
-
-  // Listeners para un-blacklist
-  container.querySelectorAll('.unblacklist-btn').forEach((btn) => {
-    btn.addEventListener('click', async function () {
-      const account = this.getAttribute('data-account');
-      if (!confirm(`Remove @${account} from the on-chain blacklist using Hive Keychain?`)) {
-        return;
-      }
-
-      if (!currentUser) {
-        showNotification('Sign in with Hive Keychain to broadcast this removal.', 'error');
-        return;
-      }
-
-      try {
-        this.disabled = true;
-        this.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Removing...';
-
-        await broadcastBlacklistUser({
-          targetUser: account,
-          action: 'unblacklist',
-          protocol: 'follow',
-        });
-
-        showNotification(`@${account} was removed from the on-chain blacklist!`, 'success');
-        renderPersonalBlacklist();
-        refreshPostsDisplay();
-        updateHeaderBlacklistBadge();
-        updateModalBadges();
-      } catch (err) {
-        console.error('Error removing blacklist:', err);
-        showNotification(`Removal error: ${err.message || err}`, 'error');
-        this.disabled = false;
-        this.innerHTML = '<i class="fas fa-undo"></i> Remove';
-      }
-    });
-  });
+function listAvatar(name) {
+  const src = getProxiedImageUrl(`https://images.hive.blog/u/${encodeURIComponent(name)}/avatar/small`, 96, 96);
+  return src ? `<img class="bl-user-avatar" src="${escapeHTML(src)}" alt="" width="42" height="42" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : '';
 }
 
-/**
- * Renderiza as Blacklists Seguidas pelo observador (follow_blacklist)
- */
-export function renderFollowedBlacklists() {
-  const container = document.getElementById('followedBlacklistsContainer');
+function profileLink(service, name) {
+  const url = new URL(`/@${encodeURIComponent(name)}`, service === 'HiveBlocks' ? 'https://hiveblocks.com' : 'https://peakd.com');
+  return `<a class="btn-action action-card-link" href="${escapeHTML(url.href)}" target="_blank" rel="noopener noreferrer">${service} <span aria-hidden="true">↗</span></a>`;
+}
+
+function subjectCard({ name, detail, notes, badge, actions }) {
+  return `<article class="action-list-card">
+    ${listAvatar(name)}
+    <div class="action-list-card-copy">
+      <h4>@${escapeHTML(name)}</h4><span class="action-card-badge">${escapeHTML(badge)}</span>
+      ${detail ? `<p>${escapeHTML(detail)}</p>` : ''}
+      ${notes ? `<small>${escapeHTML(notes)}</small>` : ''}
+    </div>
+    <div class="action-card-controls">${actions}</div>
+  </article>`;
+}
+
+export function renderPersonalBlacklist() {
+  const container = get('onchainBlacklistHistoryList');
   if (!container) return;
-
-  const followed = getFollowedBlacklists();
-  updateModalBadges();
-
-  if (followed.length === 0) {
-    container.innerHTML = `
-      <div class="empty-state-box" style="text-align: center; padding: 24px; color: #6b7280; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px;">
-        <i class="fas fa-users-slash" style="font-size: 2.2rem; color: #9ca3af; margin-bottom: 8px;"></i>
-        <p style="font-weight: 600; margin: 4px 0; color: #334155;">You are not following any other on-chain blacklists yet.</p>
-        <p style="font-size: 0.84rem; color: #64748b; margin-bottom: 12px;">
-          Add a list above or follow community projects such as <code>@themarkymark</code>, <code>@faireye</code>, or <code>@hive.blog</code>.
-        </p>
-        <div style="display: flex; gap: 8px; justify-content: center; flex-wrap: wrap;">
-          <button class="btn-small btn-secondary quick-follow-btn" data-account="themarkymark">
-            <i class="fas fa-plus"></i> + @themarkymark (General Abuse)
-          </button>
-          <button class="btn-small btn-secondary quick-follow-btn" data-account="faireye">
-            <i class="fas fa-plus"></i> + @faireye (Curators)
-          </button>
-          <button class="btn-small btn-secondary quick-follow-btn" data-account="hive.blog">
-            <i class="fas fa-plus"></i> + @hive.blog (Phishing)
-          </button>
-        </div>
-      </div>
-    `;
-
-    container.querySelectorAll('.quick-follow-btn').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const input = document.getElementById('newFollowBlacklistAccount');
-        if (input) {
-          input.value = btn.getAttribute('data-account');
-          document.getElementById('btnFollowNewBlacklist')?.click();
-        }
-      });
+  const observer = normalizeHiveAccount(getBlacklistObserver());
+  const query = get('blacklistHistorySearch').value.toLowerCase().trim();
+  const entries = new Map();
+  for (const item of getPersonalBlacklist()) {
+    const name = normalizeHiveAccount(typeof item === 'string' ? item : item?.name);
+    if (name) entries.set(name, { name, detail: String(item?.blacklist_description || 'Listed on Hive'), badge: 'On-chain list' });
+  }
+  const history = getOnchainBlacklistHistory();
+  for (const item of Array.isArray(history) ? history : []) {
+    const name = normalizeHiveAccount(item?.account);
+    if (!name || !observer || normalizeHiveAccount(item.moderator) !== observer) continue;
+    const activeListEntry = entries.has(name);
+    entries.set(name, {
+      name, detail: String(item.reason || entries.get(name)?.detail || 'Reported by Keychain'),
+      notes: item.notes ? `Saved here: ${item.notes}` : '',
+      badge: activeListEntry ? 'On-chain list' : item.protocol === 'hive_moderation' ? 'Moderation record' : 'Local broadcast record',
     });
+  }
+  const accounts = [...entries.values()].filter(entry => !query || entry.name.includes(query) || entry.detail.toLowerCase().includes(query));
+  updateModalBadges();
+  const canEdit = canEditObservedList();
+  container.innerHTML = accounts.length
+    ? accounts.map(entry => subjectCard({ ...entry, actions:
+      `${profileLink('PeakD', entry.name)}${profileLink('HiveBlocks', entry.name)}
+      ${canEdit && entry.badge !== 'Moderation record' ? `<button type="button" class="btn-action action-secondary-danger unblacklist-btn" data-account="${escapeHTML(entry.name)}">Remove</button>` : ''}`,
+    })).join('')
+    : `<div class="action-empty"><i class="fas fa-user-shield" aria-hidden="true"></i>
+       <strong>${query ? 'No matching entries' : 'No entries loaded'}</strong>
+       <p>${query ? 'Try a different account or reason.' : 'Refresh from Hive to load the selected account’s public list.'}</p></div>`;
+
+  for (const button of container.querySelectorAll('.unblacklist-btn')) {
+    button.addEventListener('click', async () => {
+      const account = normalizeHiveAccount(button.dataset.account);
+      if (!account || signing || !canEditObservedList() ||
+          !confirm(`Review removal of @${account} from your public blacklist in Hive Keychain?`)) return;
+      try {
+        setSigning(true);
+        button.disabled = true;
+        status('blacklistReadStatus', `Review removal of @${account} in Keychain.`);
+        await broadcastBlacklistUser({ targetUser: account, action: 'unblacklist', protocol: 'follow' });
+        refreshVisibleLists();
+        status('blacklistReadStatus', `Keychain reported @${account} removed from your active list. The original transaction remains public.`, 'ready');
+      } catch (error) {
+        status('blacklistReadStatus', `Keychain did not confirm removal. ${error.message || error}`, 'error');
+        button.disabled = false;
+      } finally {
+        setSigning(false);
+      }
+    });
+  }
+}
+
+export function renderFollowedBlacklists() {
+  const container = get('followedBlacklistsContainer');
+  if (!container) return;
+  const followed = getFollowedBlacklists().flatMap(list => normalizeHiveAccount(list?.name) ? [list] : []);
+  updateModalBadges();
+  if (!followed.length) {
+    container.innerHTML = `<div class="action-empty"><i class="fas fa-layer-group" aria-hidden="true"></i><strong>No followed lists loaded</strong>
+      <p>Enter a list owner or fill in a suggested account. Nothing is signed automatically.</p>
+      <div class="action-suggestions">
+        <button type="button" class="btn-action quick-follow-btn" data-account="themarkymark">@themarkymark</button>
+        <button type="button" class="btn-action quick-follow-btn" data-account="faireye">@faireye</button>
+        <button type="button" class="btn-action quick-follow-btn" data-account="hive.blog">@hive.blog</button>
+      </div></div>`;
+    for (const button of container.querySelectorAll('.quick-follow-btn')) {
+      button.addEventListener('click', () => {
+        const input = get('newFollowBlacklistAccount');
+        input.value = button.dataset.account;
+        input.focus();
+      });
+    }
     return;
   }
 
-  const itemsHtml = followed
-    .map((list) => {
-      const desc = list.blacklist_description || list.muted_list_description || 'Public community moderation list';
-      const count = list.count || (Array.isArray(list.accounts) ? list.accounts.length : 0);
-
-      return `
-        <div class="followed-blacklist-card" style="display: flex; justify-content: space-between; align-items: center; background: #fff; border: 1px solid #e2e8f0; border-radius: 8px; padding: 12px 16px; gap: 12px;">
-          <div style="display: flex; align-items: center; gap: 12px;">
-            <img src="${escapeHTML(getProxiedImageUrl(`https://images.hive.blog/u/${encodeURIComponent(list.name)}/avatar/small`, 96, 96))}" alt="@${escapeHTML(list.name)}" style="width: 42px; height: 42px; border-radius: 50%; border: 2px solid #e2e8f0;" loading="lazy" referrerpolicy="no-referrer" />
-            <div>
-              <div style="display: flex; align-items: center; gap: 8px;">
-                <strong style="font-size: 0.95rem; color: #0f172a;">@${escapeHTML(list.name)}</strong>
-                <span style="background: #e0e7ff; color: #4338ca; font-size: 0.72rem; font-weight: 600; padding: 2px 8px; border-radius: 12px;">
-                  <i class="fas fa-check-circle"></i> Followed List
-                </span>
-                <span style="background: #f1f5f9; color: #475569; font-size: 0.72rem; padding: 2px 8px; border-radius: 12px;">
-                  ${count > 0 ? `${count} blocked accounts` : 'List active'}
-                </span>
-              </div>
-              <div style="font-size: 0.82rem; color: #475569; margin-top: 3px;">
-                <span style="font-weight: 600; color: #64748b;">On-chain description:</span>
-                <em>"${escapeHTML(desc)}"</em>
-              </div>
-            </div>
-          </div>
-          <div style="display: flex; align-items: center; gap: 8px;">
-            <a href="https://peakd.com/@${escapeHTML(list.name)}" target="_blank" rel="noopener noreferrer" class="btn-icon" title="View profile on PeakD">
-              <i class="fas fa-external-link-alt"></i>
-            </a>
-            <button class="btn-small btn-outline-danger unfollow-list-btn" data-account="${escapeHTML(list.name)}" title="Unfollow this on-chain blacklist">
-              <i class="fas fa-user-minus"></i> Unfollow
-            </button>
-          </div>
-        </div>
-      `;
-    })
-    .join('');
-
-  container.innerHTML = itemsHtml;
-
-  // Listeners para Unfollow (unfollow_blacklist)
-  container.querySelectorAll('.unfollow-list-btn').forEach((btn) => {
-    btn.addEventListener('click', async function () {
-      const listAccount = this.getAttribute('data-account');
-      if (!confirm(`Unfollow @${listAccount}'s on-chain blacklist using Hive Keychain?`)) {
-        return;
-      }
-
-      if (!currentUser) {
-        showNotification('Sign in with Hive Keychain to broadcast.', 'error');
-        return;
-      }
-
-      try {
-        this.disabled = true;
-        this.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Broadcasting...';
-
-        await broadcastFollowBlacklist({
-          targetListAccount: listAccount,
-          action: 'unfollow_blacklist',
-        });
-
-        showNotification(`You unfollowed @${listAccount}'s on-chain blacklist!`, 'success');
-
-        // Atualiza a sincronização
-        await syncOnchainBlacklist(getBlacklistObserver(), true);
-        renderFollowedBlacklists();
-        refreshPostsDisplay();
-        updateHeaderBlacklistBadge();
-        updateModalBadges();
-      } catch (err) {
-        console.error('Error unfollowing blacklist:', err);
-        showNotification(`Error: ${err.message || err}`, 'error');
-        this.disabled = false;
-        this.innerHTML = '<i class="fas fa-user-minus"></i> Unfollow';
-      }
+  const canEdit = canEditObservedList();
+  container.innerHTML = followed.map(list => {
+    const name = normalizeHiveAccount(list.name);
+    const count = Number(list.count ?? list.accounts?.length);
+    return subjectCard({
+      name, detail: list.blacklist_description || list.muted_list_description || 'Public moderation list',
+      badge: Number.isSafeInteger(count) && count > 0 ? `${count} loaded entries` : 'Followed list',
+      actions: `${profileLink('PeakD', name)}
+        ${canEdit ? `<button type="button" class="btn-action action-secondary-danger unfollow-list-btn" data-account="${escapeHTML(name)}">Unfollow</button>` : ''}`,
     });
-  });
+  }).join('');
+  for (const button of container.querySelectorAll('.unfollow-list-btn')) {
+    button.addEventListener('click', async () => {
+      const target = normalizeHiveAccount(button.dataset.account);
+      if (!target || signing || !canEditObservedList() ||
+          !confirm(`Review unfollowing @${target}’s list in Hive Keychain?`)) return;
+      await changeFollow(target, 'unfollow_blacklist');
+    });
+  }
 }

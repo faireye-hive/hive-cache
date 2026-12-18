@@ -1,0 +1,131 @@
+/* Common interaction layer. Feature styles manage dialog content, not modality. */
+body.hc-dialog-open, body:has(dialog[open]) { overflow: hidden; }
+
+.modal:where(:not(dialog)) {
+    z-index: 1100;
+    padding: clamp(.5rem, 2vw, 1.25rem);
+    background: rgb(16 13 26 / .62);
+}
+.modal:where(:not(dialog))[data-ux-dialog-top] { z-index: 1101; }
+
+.modal:where(:not(dialog)) > .modal-content {
+    width: min(var(--hc-dialog-width, 680px), 100%);
+    max-height: min(900px, calc(100dvh - 2 * clamp(.5rem, 2vw, 1.25rem)));
+    padding: clamp(.9rem, 3vw, 1.5rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 1px solid var(--ops-edge);
+    border-radius: clamp(.8rem, 3vw, 1.15rem);
+    background: var(--ops-surface);
+    color: var(--ops-ink);
+    box-shadow: 0 2rem 5.5rem rgb(10 8 22 / .38);
+}
+.modal:where(:not(dialog)) > .modal-content.large { --hc-dialog-width: 880px; }
+.modal:where(:not(dialog)) .modal-header {
+    border-bottom-color: var(--ops-edge);
+}
+.modal:where(:not(dialog)) .modal-body { min-width: 0; }
+
+.modal:where(:not(dialog)) :is(button.close, button.close-modal, button[data-modal-dismiss].close-modal) {
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 2.65rem;
+    width: 2.65rem;
+    min-height: 2.65rem;
+    padding: .25rem;
+    border: 1px solid var(--ops-edge);
+    border-radius: .7rem;
+    background: var(--ops-soft);
+    color: var(--ops-ink);
+    line-height: 1;
+    cursor: pointer;
+}
+.modal:where(:not(dialog)) :is(button.close, button.close-modal):hover {
+    background: var(--ops-accent-soft);
+    color: var(--ops-accent);
+}
+.modal:where(:not(dialog)) [aria-busy=true] { cursor: progress; }
+
+:is(button, a, input, select, textarea, summary, [tabindex]):focus-visible {
+    outline: 2px solid var(--ops-focus);
+    outline-offset: 2px;
+}
+.modal:where(:not(dialog)) :is(input, select, textarea) { max-width: 100%; }
+
+@media (max-width: 480px) {
+    .modal:where(:not(dialog)) > .modal-content {
+        max-width: 100%;
+    }
+    .modal:where(:not(dialog)) .modal-header {
+        gap: .65rem;
+    }
+}
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { scroll-behavior: auto !important; }
+    .modal:where(:not(dialog)), .modal-content { animation: none !important; transition: none !important; }
+}
+
+.hc-local-reset {
+    box-sizing: border-box;
+    width: min(35rem, calc(100% - 1rem));
+    max-height: calc(100dvh - 1rem);
+    padding: 0;
+    border: 1px solid var(--ops-edge);
+    border-radius: 1rem;
+    background: var(--ops-surface);
+    color: var(--ops-ink);
+    box-shadow: 0 2rem 5.5rem rgb(10 8 22 / .38);
+}
+.hc-local-reset::backdrop { background: rgb(16 13 26 / .65); }
+.hc-reset-content { padding: clamp(1rem, 4vw, 1.6rem); }
+.hc-reset-eyebrow {
+    margin: 0 0 .45rem;
+    color: var(--ops-danger);
+    font-weight: 700;
+    font-size: .77rem;
+    letter-spacing: .07em;
+    text-transform: uppercase;
+}
+.hc-local-reset h2 { margin: 0; font-size: clamp(1.2rem, 4vw, 1.5rem); }
+.hc-local-reset p:not(.hc-reset-eyebrow) { margin: .65rem 0 1.15rem; color: var(--ops-text-soft); }
+.hc-local-reset p.hc-reset-error { color: var(--ops-danger); }
+.hc-local-reset form { display: flex; flex-wrap: wrap; justify-content: end; gap: .55rem; margin: 0; }
+.hc-local-reset button { min-height: 44px; }
+@media (max-width: 420px) {
+    .hc-local-reset form { display: grid; grid-template-columns: 1fr; }
+}
+
+.notification {
+    --hc-toast-mark: var(--ops-accent);
+    position: fixed;
+    inset-block-start: calc(var(--navbar-height, 64px) + .7rem);
+    inset-inline-end: .75rem;
+    box-sizing: border-box;
+    width: max-content;
+    max-width: min(24rem, calc(100% - 1.5rem));
+    min-width: 0;
+    display: flex;
+    align-items: flex-start;
+    gap: .6rem;
+    z-index: 1200;
+    padding: .74rem .9rem;
+    border: 1px solid var(--ops-edge-strong);
+    border-inline-start: 4px solid var(--hc-toast-mark);
+    border-radius: .7rem;
+    background: var(--ops-surface);
+    color: var(--ops-ink);
+    box-shadow: 0 .5rem 1.7rem rgb(14 8 35 / .19);
+    font-size: .86rem;
+    line-height: 1.4;
+    pointer-events: none;
+}
+.notification > i { color: var(--hc-toast-mark); margin-top: .13rem; }
+.notification > span { min-width: 0; overflow-wrap: anywhere; }
+.notification-success { --hc-toast-mark: #168153; }
+.notification-warning { --hc-toast-mark: #a15e00; }
+.notification-error { --hc-toast-mark: var(--ops-danger); }
+.theme-dark .notification-success { --hc-toast-mark: #86ddb0; }
+.theme-dark .notification-warning { --hc-toast-mark: var(--ops-amber); }
+@media (max-width: 480px) {
+    .notification { inset-block-start: auto; inset-block-end: max(.65rem, env(safe-area-inset-bottom)); }
+}

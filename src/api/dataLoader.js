@@ -55,7 +55,7 @@ async function readCachedPosts(response) {
   }
 }
 
-export async function loadPosts() {
+export async function loadPosts({ notify = true, preserveOnFailure = false } = {}) {
   const loadingElement = document.getElementById("loadingPosts");
   loadingElement.classList.remove("hidden");
 
@@ -80,13 +80,11 @@ export async function loadPosts() {
       updateCachedStatistics();
     }
     refreshBlacklistRanking();
+    return true;
   } catch (error) {
-    // ... lógica de erro ...
     console.error("Erro ao carregar posts:", error);
-    showNotification(
-      "Failed to load posts. Check data.json and your connection.",
-      "error"
-    );
+    if (notify) showNotification("Failed to load posts. Check data.json and your connection.", "error");
+    if (preserveOnFailure && allPosts.length) return false;
 
     const container = document.getElementById("postsContainer");
     container.innerHTML = `
@@ -100,6 +98,7 @@ export async function loadPosts() {
             </div>
         `;
     container.querySelector(".retry-load-btn")?.addEventListener("click", () => window.location.reload());
+    return false;
   } finally {
     loadingElement.classList.add("hidden");
   }
@@ -114,7 +113,7 @@ export async function showCacheStats() {
     const sizeMB = data.file?.sizeMB || '0';
     const lastSync = data.sync?.lastSyncTime ? new Date(data.sync.lastSyncTime).toLocaleTimeString('en-US') : 'N/A';
     showNotification(
-      `Hive cache: ${count} posts (${sizeMB} MB). Last HAFSQL sync: ${lastSync}`,
+      `Hive cache: ${count} posts (${sizeMB} MB). Last server sync: ${lastSync}`,
       "info"
     );
   } catch (e) {
@@ -122,92 +121,41 @@ export async function showCacheStats() {
   }
 }
 
-export async function syncBlockchainFromNetwork(hours = 168) {
-  const syncBtn = document.getElementById("syncBlockchainBtn");
-  const originalText = syncBtn ? syncBtn.innerHTML : "";
-  if (syncBtn) {
-    syncBtn.disabled = true;
-    syncBtn.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Syncing...';
-  }
-
-  showNotification(`Downloading posts and comments from HAFSQL for the last ${hours === 168 ? '7 days' : hours + ' hours'}…`, "info");
-
+async function refreshServerCache(path, source, notify) {
+  if (notify) showNotification(`Downloading from ${source}…`, "info");
   try {
-    const response = await fetch(`/api/sync-blockchain?hours=${hours}`, {
-      method: 'POST'
-    });
-
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}));
-      throw new Error(errData.error || `HTTP ${response.status}`);
+    const response = await fetch(path, { method: 'POST' });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok || !result.success) {
+      const error = new Error(result.error || `Unexpected response from the sync server (HTTP ${response.status}).`);
+      error.status = response.status;
+      throw error;
     }
-
-    const result = await response.json();
-    if (!result.success) throw new Error(result.error || 'Unexpected response from the sync server.');
-    showNotification(
-      `Success! Downloaded ${result.count.toLocaleString('en-US')} Hive blockchain posts in ${(result.durationMs / 1000).toFixed(1)}s.`,
-      "success"
-    );
-
-    // Recarrega os posts na memória da aplicação e atualiza visualização
-    await loadPosts();
-    loadRankingByPosts();
-    loadRankingByPayout();
-    updateFlaggedCount();
-    return result;
+    const viewUpdated = await loadPosts({ notify: false, preserveOnFailure: true });
+    if (viewUpdated) {
+      loadRankingByPosts();
+      loadRankingByPayout();
+      updateFlaggedCount();
+    }
+    if (notify) {
+      if (!viewUpdated) showNotification('Server cache updated. Use Reload to refresh this view.', "warning");
+      else if (result.partial) showNotification(`Partial ${source} sync: ${result.newPostsCount} of ${result.requestedCount} requested.`, "warning");
+      else showNotification(`Cache updated from ${source}.`, "success");
+    }
+    return { ...result, viewUpdated };
   } catch (error) {
-    console.error("Blockchain sync error:", error);
-    showNotification(
-      `Sync failed: ${error.message}`,
-      "error"
-    );
+    console.error(`${source} sync error:`, error);
+    if (notify) showNotification(`Sync failed: ${error.message}`, "error");
     throw error;
-  } finally {
-    if (syncBtn) {
-      syncBtn.disabled = false;
-      syncBtn.innerHTML = originalText || '<i class="fas fa-cloud-download-alt"></i> Sync Blockchain';
-    }
   }
 }
 
-/**
- * Sincroniza novos posts da blockchain Hive via RPC nativo (SEM HAFSQL).
- * Atualiza e mescla no cache local NDJSON.
- */
-export async function syncBlockchainRpcFromNetwork(limit = 20) {
-  showNotification(`Downloading recent posts directly via Hive RPC (without HAFSQL)...`, "info");
+export function syncBlockchainFromNetwork(hours = 168, { notify = true } = {}) {
+  return refreshServerCache(`/api/sync-blockchain?hours=${encodeURIComponent(hours)}`, 'HAFSQL', notify);
+}
 
-  try {
-    const response = await fetch(`/api/sync-rpc?limit=${limit}`, {
-      method: 'POST'
-    });
-
-    if (!response.ok) {
-      const errData = await response.json().catch(() => ({}));
-      throw new Error(errData.error || `HTTP ${response.status}`);
-    }
-
-    const result = await response.json();
-    if (!result.success) throw new Error(result.error || 'Unexpected response from the sync server.');
-    showNotification(
-      `RPC sync complete! Downloaded ${result.newPostsCount} recent posts via ${result.node || 'Hive'}. Total cached: ${result.totalCount}.`,
-      "success"
-    );
-
-    // Recarrega os posts na memória e atualiza visualizações
-    await loadPosts();
-    loadRankingByPosts();
-    loadRankingByPayout();
-    updateFlaggedCount();
-    return result;
-  } catch (error) {
-    console.error("Hive RPC sync error:", error);
-    showNotification(
-      `RPC sync failed: ${error.message}`,
-      "error"
-    );
-    throw error;
-  }
+export function syncBlockchainRpcFromNetwork(limit = 20, { notify = true } = {}) {
+  return refreshServerCache(`/api/sync-rpc?limit=${encodeURIComponent(limit)}`, 'Hive RPC', notify);
 }
 
 export async function clearCache() {

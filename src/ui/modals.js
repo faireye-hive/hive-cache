@@ -1,11 +1,9 @@
-// src/ui/modals.js
-
-import { moderationSettings, flaggedPosts, allPosts } from '../config.js';
+import { moderationSettings, flaggedPosts, setCurrentPage } from '../config.js';
 import { saveSettings } from '../core/settings.js';
 import { unmuteUser } from '../moderation/muting.js';
 import { toggleFlagPost } from '../moderation/flagging.js';
-import { loadFlaggedPosts, searchPosts } from '../moderation/filtering.js';
-import { updateFlaggedCount, updatePostsDisplay, refreshPostsDisplay, selectDomainFilter } from './domHelpers.js';
+import { searchPosts } from '../moderation/filtering.js';
+import { refreshPostsDisplay, selectDomainFilter } from './domHelpers.js';
 import { escapeHTML, copyTextToClipboard, renderPublicationTime, formatPendingPayout } from '../utils/helpers.js';
 import { extractPostUrls, extractPostDomains } from '../utils/linkExtractor.js';
 import { showNotification } from './notifications.js';
@@ -16,335 +14,261 @@ import { openDownvoteModal } from './downvoteModal.js';
 import { createSafeImagePreviewHtml } from '../utils/imageProxy.js';
 import { isAccountOnchainBlacklisted } from '../api/onchainBlacklistService.js';
 
-// closeModal
-export function closeModal(modalId) {
-  const modal = document.getElementById(modalId);
-  if (modal) {
-    modal.classList.add("hidden");
-  }
+export function closeModal(id) {
+  document.getElementById(id)?.classList.add('hidden');
 }
 
-// openSettingsModal
+function openModal(modal) {
+  modal.classList.remove('hidden');
+  const body = modal.querySelector('.modal-body');
+  if (body) body.scrollTop = 0;
+}
+
 export function openSettingsModal() {
-  const modal = document.getElementById("settingsModal");
+  const modal = document.getElementById('settingsModal');
   if (!modal) return;
 
-  document.getElementById("autoFlagSpam").checked =
-    !!moderationSettings?.autoFlagSpam;
-
-  document.getElementById("autoFlagPlagiarism").checked =
-    !!moderationSettings?.autoFlagPlagiarism;
-
-  document.getElementById("notifyHighPayout").checked =
-    !!moderationSettings?.notifyHighPayout;
-
-  document.getElementById("payoutAlertThreshold").value =
-    moderationSettings?.payoutAlertThreshold ?? "";
-
-  document.getElementById("themeSelect").value =
-    moderationSettings?.theme ?? "light";
-
-  document.getElementById("postsPerPageSetting").value =
-    moderationSettings?.postsPerPage ?? 25;
-
-  modal.classList.remove("hidden");
+  for (const id of ['autoFlagSpam', 'autoFlagPlagiarism', 'notifyHighPayout']) {
+    document.getElementById(id).checked = Boolean(moderationSettings[id]);
+  }
+  document.getElementById('payoutAlertThreshold').value = moderationSettings.payoutAlertThreshold ?? 100;
+  document.getElementById('themeSelect').value = moderationSettings.theme ?? 'light';
+  document.getElementById('postsPerPageSetting').value = moderationSettings.postsPerPage ?? 25;
+  openModal(modal);
 }
 
-// Mova showPostDetail para cá
+function renderPostTags(tags) {
+  const labels = (Array.isArray(tags) ? tags : String(tags ?? '').split(/[,\s]+/))
+    .filter((tag) => typeof tag === 'string' && tag.trim())
+    .map((tag) => tag.trim());
+  if (!labels.length) return '<span class="ui-dialog-help">No tags</span>';
+  return labels.map((tag) => `<span class="ui-dialog-tag">${escapeHTML(tag)}</span>`).join('');
+}
+
+function showPostsSection() {
+  document.querySelector('.nav-menu [data-section="posts"]')?.click();
+}
+
 export function showPostDetail(post) {
-  const modal = document.getElementById("postDetailModal");
-  const title = document.getElementById("postDetailTitle");
-  const body = document.getElementById("postDetailBody");
+  const modal = document.getElementById('postDetailModal');
+  const body = document.getElementById('postDetailBody');
+  const actions = document.getElementById('postDetailActions');
+  if (!modal || !body || !actions || !post) return;
 
-  // ... corpo da função showPostDetail ...
-  title.textContent = String(post.title ?? "") || "Post Details";
+  const isComment = Boolean(post.parent_author);
+  const title = String(post.title ?? '').trim();
+  const rawBody = String(post.body ?? '');
+  document.getElementById('postDetailTitle').textContent = title || (isComment ? 'Comment details' : 'Post details');
+  document.getElementById('postDetailKind').textContent = isComment ? 'Cached Hive comment' : 'Cached Hive post';
 
-  const formattedContent = (escapeHTML(post.body) || "No content")
-    .replace(/\n/g, "<br>");
-
-  const authorRepHtml = renderAuthorReputationHtml(post.author, post.author_reputation);
-  const previewImgHtml = createSafeImagePreviewHtml(post, { width: 640, height: 0, className: 'detail-preview-image' });
+  const authorRep = renderAuthorReputationHtml(post.author, post.author_reputation);
+  const preview = createSafeImagePreviewHtml(post, { width: 640, height: 0, className: 'detail-preview-image' });
   const isBlacklisted = isAccountOnchainBlacklisted(post.author);
-  const blacklistFlairHtml = isBlacklisted
-    ? `<span class="badge-blacklisted-flair" title="Author is on the Hive on-chain blacklist (bridge.get_follow_list)"><i class="fas fa-ban"></i> BLACKLISTED</span>`
-    : '';
-
-  const postUrls = extractPostUrls(post);
-  const postDomains = extractPostDomains(post, false);
+  const domains = extractPostDomains(post, false);
+  const linkCount = extractPostUrls(post).length;
 
   body.innerHTML = `
-        ${previewImgHtml ? `<div class="detail-image-banner" style="margin-bottom: 1rem;">${previewImgHtml}</div>` : ''}
-        ${isBlacklisted ? `
-          <div class="blacklist-detail-alert">
-            <i class="fas fa-exclamation-triangle"></i>
-            <span><strong>Warning:</strong> This author (@${escapeHTML(post.author)}) is on the <strong>on-chain blacklist</strong> of the Hive blockchain.</span>
-          </div>
-        ` : ''}
-        <div class="post-detail-header">
-            <div class="detail-item" style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap;">
-                <strong>Author:</strong> ${accountLinkHtml(post.author)} ${authorRepHtml} ${blacklistFlairHtml}
-            </div>
-            <div class="detail-item">
-                <strong>Pending Payout:</strong> ${formatPendingPayout(post.pending_payout_value)}
-            </div>
-            <div class="detail-item">
-                <strong>Published (local time):</strong> ${renderPublicationTime(post.created)}
-            </div>
-            <div class="detail-item">
-                <strong>Category:</strong> ${escapeHTML(post.category || "N/A")}
-            </div>
+    ${isBlacklisted ? `<div class="ui-dialog-status" data-state="no-extension">
+      <i class="fas fa-triangle-exclamation" aria-hidden="true"></i>
+      <span><strong>On-chain blacklist:</strong> @${escapeHTML(post.author)} appears on a Hive blacklist.</span>
+    </div>` : ''}
+    <dl class="ui-post-facts">
+      <div><dt>Author</dt><dd>${accountLinkHtml(post.author)} ${authorRep}</dd></div>
+      <div><dt>Published locally</dt><dd>${renderPublicationTime(post.created)}</dd></div>
+      <div><dt>Pending payout</dt><dd>${formatPendingPayout(post.pending_payout_value)}</dd></div>
+      <div><dt>Category</dt><dd>${escapeHTML(post.category || '—')}</dd></div>
+    </dl>
+    ${preview ? `<div class="ui-post-preview">${preview}</div>` : ''}
+    <section class="ui-post-section" aria-labelledby="detailBodyHeading">
+      <div class="ui-post-section-heading">
+        <div>
+          <h3 id="detailBodyHeading">Content</h3>
+          <p class="ui-dialog-help">Original text, as stored in the cache.</p>
         </div>
-        
-        <div class="post-detail-tags">
-            <strong>Tags:</strong> ${escapeHTML(post.tags || "None")}
-        </div>
-        
-        <div class="post-detail-content">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
-                <h4 style="margin: 0;"><i class="fas fa-file-alt"></i> Content (Body):</h4>
-                <button type="button" class="btn-copy-body-detail" id="btnCopyDetailBody" title="Copy body text only">
-                    <i class="fas fa-copy"></i> Copy Body
-                </button>
-            </div>
-            <div class="content-box">${formattedContent}</div>
-        </div>
-
-        ${postDomains.length > 0 ? `
-          <div class="post-detail-domains-box" style="margin-top: 1rem; padding: 0.8rem 1rem; background: var(--bg-hover, #f8fafc); border-radius: 8px; border: 1px solid var(--border-color, #e2e8f0);">
-            <div style="font-size: 0.88rem; font-weight: 600; color: #334155; margin-bottom: 8px; display: flex; align-items: center; gap: 6px;">
-                <i class="fas fa-link" style="color: #0284c7;"></i> Links & Domains Found in This Post (${postUrls.length} links / ${postDomains.length} domains):
-            </div>
-            <div style="display: flex; flex-wrap: wrap; gap: 6px;">
-                ${postDomains.map(d => `<button type="button" class="badge-domain-clickable" data-domain="${escapeHTML(d)}" title="Filter posts by domain ${escapeHTML(d)}"><i class="fas fa-filter"></i> ${escapeHTML(d)}</button>`).join('')}
-            </div>
-          </div>
-        ` : ''}
-        
-        <div class="post-detail-stats">
-            <div class="stat-item">
-                <strong>Total Payout:</strong> $${parseFloat(post.total_payout_value || 0).toFixed(2)}
-            </div>
-            <div class="stat-item">
-                <strong>Curator Payout:</strong> $${parseFloat(post.curator_payout_value || 0).toFixed(2)}
-            </div>
-            <div class="stat-item">
-                <strong>Beneficiary Payout:</strong> $${parseFloat(post.beneficiary_payout_value || 0).toFixed(2)}
-            </div>
-            <div class="stat-item">
-                <strong>Author Rewards:</strong> ${escapeHTML(String(post.author_rewards || "0"))} HIVE
-            </div>
-        </div>
-        
-        <div class="post-detail-actions">
-            <button class="btn-primary toggle-flag-btn" data-id="${escapeHTML(post.id)}">
-                ${flaggedPosts[post.id] ? "Remove Flag" : "Flag Post"}
-            </button>
-            <button class="btn-action downvote-detail-btn" style="background-color: #ef4444; color: white;">
-                <i class="fas fa-arrow-down"></i> Downvote (Keychain)
-            </button>
-            <button class="btn-action blacklist-onchain-detail-btn" style="background-color: #8b5cf6; color: white;">
-                <i class="fas fa-shield-virus"></i> Blacklist On-Chain
-            </button>
-            <button class="btn-action view-author-btn" data-author="${escapeHTML(post.author)}">
-                View Author Posts
-            </button>
-            <button class="btn-danger delete-post-btn" data-id="${escapeHTML(post.id)}">
-                Mark as Deleted
-            </button>
-        </div>
-    `;
-
-    const copyDetailBtn = body.querySelector("#btnCopyDetailBody");
-    if (copyDetailBtn) {
-      copyDetailBtn.addEventListener("click", async () => {
-        const success = await copyTextToClipboard(post.body || "");
-        const icon = copyDetailBtn.querySelector("i");
-        if (icon) {
-          icon.className = "fas fa-check";
-          icon.style.color = "#10b981";
-          setTimeout(() => {
-            icon.className = "fas fa-copy";
-            icon.style.color = "";
-          }, 2000);
-        }
-        if (success) {
-          showNotification("Post content (body) copied to clipboard!", "success");
-        } else {
-          showNotification("Could not copy content automatically", "error");
-        }
-      });
-    }
-
-    body.querySelectorAll(".badge-domain-clickable").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        const dom = btn.getAttribute("data-domain");
-        closeModal("postDetailModal");
-        if (dom) {
-          selectDomainFilter(dom);
-        }
-      });
-    });
-
-    const refreshRepBtn = body.querySelector(".btn-refresh-rep");
-    if (refreshRepBtn) {
-      refreshRepBtn.addEventListener("click", (e) => {
-        e.stopPropagation();
-        handleManualReputationRefresh(post.author, refreshRepBtn);
-      });
-    }
-
-    const downvoteBtn = body.querySelector(".downvote-detail-btn");
-    if (downvoteBtn) {
-      downvoteBtn.addEventListener("click", () => {
-        closeModal("postDetailModal");
-        openDownvoteModal(post);
-      });
-    }
-
-    body.querySelector(".toggle-flag-btn").addEventListener("click", function () {
-        toggleFlagPost(post.id);
-        closeModal("postDetailModal");
-    });
-
-    body.querySelector(".blacklist-onchain-detail-btn").addEventListener("click", function () {
-        closeModal("postDetailModal");
-        openOnchainBlacklistModal(post.author, {
-            reason: "Post moderation",
-            notes: `Post: "${post.title || post.id}"`
-        });
-    });
-
-    body.querySelector(".view-author-btn").addEventListener("click", function () {
-        viewAuthorPosts(post.author);
-        closeModal("postDetailModal");
-    });
-
-    body.querySelector(".delete-post-btn").addEventListener("click", function () {
-        if (confirm("Mark this post as deleted?")) {
-            deletePost(post.id);
-            closeModal("postDetailModal");
-        }
-    });
-
-    modal.classList.remove("hidden");
-
-    modal.querySelector(".close-modal").addEventListener("click", () => {
-        modal.classList.add("hidden");
-    });
-
-    modal.addEventListener("click", (e) => {
-        if (e.target === modal) modal.classList.add("hidden");
-    });
-}
-
-// Mova openMutedUsersManager para cá
-export function openMutedUsersManager() {
-  const modal = document.getElementById("mutedUsersModal");
-  const container = document.getElementById("mutedUsersList");
-
-  if (!modal || !container) return;
-
-  container.innerHTML = "";
-
-  if (moderationSettings?.mutedUsers?.length === 0) {
-    container.innerHTML =
-      '<div class="no-muted-users">No hidden users</div>';
-  } else {
-    moderationSettings.mutedUsers.forEach((username) => {
-      const userElement = document.createElement("div");
-      userElement.className = "muted-user-item";
-      userElement.innerHTML = `
-        <span class="muted-username">${escapeHTML(username)}</span>
-        <button class="btn-small btn-danger unmute-btn" data-username="${escapeHTML(username)}">
-          <i class="fas fa-eye"></i> Show user
+        <button type="button" class="ui-dialog-btn" id="btnCopyDetailBody" ${rawBody ? '' : 'disabled'}>
+          <i class="fas fa-copy" aria-hidden="true"></i><span>Copy text</span>
         </button>
-      `;
-      container.appendChild(userElement);
-    });
+      </div>
+      <div class="ui-post-text">${escapeHTML(rawBody) || 'No content'}</div>
+    </section>
+    <section class="ui-post-section" aria-labelledby="detailTagsHeading">
+      <h3 id="detailTagsHeading">Tags</h3>
+      <div class="ui-post-chip-row">${renderPostTags(post.tags)}</div>
+    </section>
+    ${domains.length ? `<section class="ui-post-section" aria-labelledby="detailDomainsHeading">
+      <h3 id="detailDomainsHeading">Links and domains</h3>
+      <p class="ui-dialog-help">${linkCount} ${linkCount === 1 ? 'link' : 'links'} across ${domains.length} ${domains.length === 1 ? 'domain' : 'domains'}. Select a domain to filter the queue.</p>
+      <div class="ui-post-chip-row">${domains.map((domain) => `
+        <button type="button" class="ui-dialog-btn ui-domain-chip badge-domain-clickable" data-domain="${escapeHTML(domain)}">
+          <i class="fas fa-filter" aria-hidden="true"></i> ${escapeHTML(domain)}
+        </button>`).join('')}</div>
+    </section>` : ''}
+    <details class="ui-post-section ui-payout-detail">
+      <summary>Payout breakdown</summary>
+      <dl class="ui-post-facts">
+        <div><dt>Total payout</dt><dd>${formatPendingPayout(post.total_payout_value)}</dd></div>
+        <div><dt>Curator payout</dt><dd>${formatPendingPayout(post.curator_payout_value)}</dd></div>
+        <div><dt>Beneficiary payout</dt><dd>${formatPendingPayout(post.beneficiary_payout_value)}</dd></div>
+        <div><dt>Author rewards</dt><dd>${post.author_rewards == null ? '—' : `${escapeHTML(post.author_rewards)} HIVE`}</dd></div>
+      </dl>
+    </details>
+  `;
+  actions.innerHTML = `
+    <button type="button" class="ui-dialog-btn ui-dialog-quiet view-author-btn">
+      <i class="fas fa-user" aria-hidden="true"></i> Author posts
+    </button>
+    <button type="button" class="ui-dialog-btn ui-dialog-primary toggle-flag-btn">
+      <i class="fas fa-flag" aria-hidden="true"></i> ${Object.hasOwn(flaggedPosts, post.id) ? 'Remove flag' : 'Flag locally'}
+    </button>
+    <button type="button" class="ui-dialog-btn blacklist-onchain-detail-btn">
+      <i class="fas fa-shield-halved" aria-hidden="true"></i> On-chain list
+    </button>
+    <button type="button" class="ui-dialog-btn ui-dialog-danger downvote-detail-btn">
+      <i class="fas fa-arrow-down" aria-hidden="true"></i> Downvote
+    </button>
+  `;
 
-    container.querySelectorAll(".unmute-btn").forEach((btn) => {
-      btn.addEventListener("click", function () {
-        const username = this.getAttribute("data-username");
-        unmuteUser(username);
-        openMutedUsersManager(); // recarrega a lista
-      });
-    });
-  }
+  const copy = body.querySelector('#btnCopyDetailBody');
+  copy.addEventListener('click', async () => {
+    if (!(await copyTextToClipboard(rawBody))) {
+      showNotification('Could not copy the content automatically.', 'error');
+      return;
+    }
+    const icon = copy.querySelector('i');
+    const label = copy.querySelector('span');
+    icon.className = 'fas fa-check';
+    label.textContent = 'Copied';
+    setTimeout(() => {
+      icon.className = 'fas fa-copy';
+      label.textContent = 'Copy text';
+    }, 1700);
+    showNotification('Content copied.', 'success');
+  });
 
-  document.getElementById("closeMutedUsersBtn")?.addEventListener("click", () => modal.classList.add("hidden"));
-  modal.classList.remove("hidden");
+  body.querySelectorAll('.badge-domain-clickable').forEach((button) => {
+    button.addEventListener('click', () => {
+      closeModal('postDetailModal');
+      selectDomainFilter(button.dataset.domain);
+      showPostsSection();
+    });
+  });
+  const refreshReputation = body.querySelector('.btn-refresh-rep');
+  refreshReputation?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    handleManualReputationRefresh(post.author, refreshReputation);
+  });
+
+  actions.querySelector('.downvote-detail-btn').addEventListener('click', () => {
+    closeModal('postDetailModal');
+    openDownvoteModal(post);
+  });
+  actions.querySelector('.toggle-flag-btn').addEventListener('click', () => {
+    toggleFlagPost(post.id);
+    closeModal('postDetailModal');
+  });
+  actions.querySelector('.blacklist-onchain-detail-btn').addEventListener('click', () => {
+    closeModal('postDetailModal');
+    openOnchainBlacklistModal(post.author, { reason: 'Post moderation', notes: `Post: "${title || post.id}"` });
+  });
+  actions.querySelector('.view-author-btn').addEventListener('click', () => {
+    closeModal('postDetailModal');
+    viewAuthorPosts(post.author);
+  });
+
+  openModal(modal);
 }
 
-// Mova initModalListeners para cá
+function renderHiddenUsers() {
+  const users = [...new Set(moderationSettings.mutedUsers)].sort((a, b) => a.localeCompare(b));
+  const list = document.getElementById('mutedUsersList');
+  const summary = document.getElementById('mutedUsersSummary');
+  list.replaceChildren();
+  summary.textContent = users.length
+    ? `${users.length} hidden ${users.length === 1 ? 'account' : 'accounts'}`
+    : '';
+
+  if (!users.length) {
+    const empty = document.createElement('li');
+    empty.className = 'ui-muted-empty';
+    empty.innerHTML = '<i class="fas fa-user-check" aria-hidden="true"></i><div><strong>No hidden users</strong><p>Accounts you hide from a post card will appear here.</p></div>';
+    list.append(empty);
+    return;
+  }
+
+  users.forEach((username, index) => {
+    const row = document.createElement('li');
+    row.className = 'ui-muted-row';
+    const name = document.createElement('span');
+    name.className = 'ui-muted-username';
+    const initial = document.createElement('span');
+    initial.className = 'ui-muted-initial';
+    initial.setAttribute('aria-hidden', 'true');
+    initial.textContent = username.slice(0, 2).toUpperCase();
+    const handle = document.createElement('strong');
+    handle.textContent = `@${username}`;
+    name.append(initial, handle);
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'ui-dialog-btn unmute-btn';
+    button.setAttribute('aria-label', `Show posts from @${username}`);
+    button.textContent = 'Show user';
+    button.addEventListener('click', () => {
+      unmuteUser(username);
+      renderHiddenUsers();
+      const remaining = list.querySelectorAll('.unmute-btn');
+      (remaining[Math.min(index, remaining.length - 1)] || document.getElementById('closeMutedUsersBtn')).focus();
+    });
+    row.append(name, button);
+    list.append(row);
+  });
+}
+
+export function openMutedUsersManager() {
+  const modal = document.getElementById('mutedUsersModal');
+  if (!modal) return;
+  renderHiddenUsers();
+  openModal(modal);
+}
+
 export function initModalListeners() {
-  const settingsBtn = document.getElementById("settingsBtn");
-  if (settingsBtn) {
-    settingsBtn.addEventListener("click", openSettingsModal);
+  for (const id of ['settingsBtn', 'settingsToolbarBtn']) {
+    document.getElementById(id)?.addEventListener('click', openSettingsModal);
   }
-
-  const settingsToolbarBtn = document.getElementById("settingsToolbarBtn");
-  if (settingsToolbarBtn) {
-    settingsToolbarBtn.addEventListener("click", openSettingsModal);
-  }
-
-  const saveSettingsBtn = document.getElementById("saveSettings");
-  if (saveSettingsBtn) {
-    saveSettingsBtn.addEventListener("click", () => {
-      const newSettings = {
-        autoFlagSpam: document.getElementById("autoFlagSpam").checked,
-        autoFlagPlagiarism: document.getElementById("autoFlagPlagiarism").checked,
-        notifyHighPayout: document.getElementById("notifyHighPayout").checked,
-        payoutAlertThreshold: parseFloat(document.getElementById("payoutAlertThreshold").value) || 100,
-        theme: document.getElementById("themeSelect").value,
-        postsPerPage: parseInt(document.getElementById("postsPerPageSetting").value) || 25,
-      };
-      // Atualiza o objeto em memória antes de salvar
-      moderationSettings.autoFlagSpam = newSettings.autoFlagSpam;
-      moderationSettings.autoFlagPlagiarism = newSettings.autoFlagPlagiarism;
-      moderationSettings.notifyHighPayout = newSettings.notifyHighPayout;
-      moderationSettings.payoutAlertThreshold = newSettings.payoutAlertThreshold;
-      moderationSettings.theme = newSettings.theme;
-      moderationSettings.postsPerPage = newSettings.postsPerPage;
-
-      saveSettings();
-      closeModal("settingsModal");
-    });
-  }
-
-  document.querySelectorAll(".modal:not(#downvoteModal) .close-modal").forEach((closeBtn) => {
-    closeBtn.addEventListener("click", function () {
-      const modal = this.closest(".modal");
-      if (modal) {
-        modal.classList.add("hidden");
-      }
-    });
+  document.getElementById('workspaceSettingsForm')?.addEventListener('submit', (event) => {
+    event.preventDefault();
+    const threshold = document.getElementById('payoutAlertThreshold').valueAsNumber;
+    const nextSize = Number(document.getElementById('postsPerPageSetting').value);
+    const sizeChanged = nextSize !== moderationSettings.postsPerPage;
+    for (const id of ['autoFlagSpam', 'autoFlagPlagiarism', 'notifyHighPayout']) {
+      moderationSettings[id] = document.getElementById(id).checked;
+    }
+    moderationSettings.payoutAlertThreshold = Number.isFinite(threshold) && threshold >= 0 ? threshold : 100;
+    moderationSettings.theme = document.getElementById('themeSelect').value;
+    moderationSettings.postsPerPage = nextSize;
+    if (sizeChanged) setCurrentPage(1);
+    saveSettings();
+    if (sizeChanged) refreshPostsDisplay();
+    closeModal('settingsModal');
   });
 
-  document.querySelectorAll(".modal:not(#downvoteModal)").forEach((modal) => {
-    modal.addEventListener("click", function (e) {
-      if (e.target === this) {
-        this.classList.add("hidden");
-      }
+  for (const modal of document.querySelectorAll('.modal:not(#downvoteModal)')) {
+    for (const button of modal.querySelectorAll('.close-modal')) {
+      button.addEventListener('click', () => closeModal(modal.id));
+    }
+    modal.addEventListener('click', (event) => {
+      if (event.target === modal) closeModal(modal.id);
     });
-  });
+  }
 }
 
-// Funções adicionais que interagem com o modal (mantidas no módulo)
 export function viewAuthorPosts(author) {
-  document.getElementById("searchInput").value = author;
-  document.getElementById("searchFilter").value = "author";
-  searchPosts(); // Note que searchPosts precisa ser importada ou definida
-  document.querySelector('[data-section="posts"]').click();
+  document.getElementById('searchInput').value = author;
+  document.getElementById('searchFilter').value = 'author';
+  searchPosts();
+  showPostsSection();
 }
 
 export function moderateAuthor(author) {
-  openOnchainBlacklistModal(author, {
-    reason: "Direct moderation",
-    notes: `Moderation started for @${author}`
-  });
-}
-
-export function deletePost(postId) {
-  showNotification("Delete functionality would be implemented here", "info");
-  // Em produção: enviar para API marcar como deletado
+  openOnchainBlacklistModal(author, { reason: 'Direct moderation', notes: `Moderation started for @${author}` });
 }

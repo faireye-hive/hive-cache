@@ -1,0 +1,421 @@
+/* Investigation is a native modal; all visual rules stay inside its boundary. */
+#accountInvestigation {
+  --invest-ink: var(--ops-ink, #243049);
+  --invest-muted: var(--ops-text-soft, #57627a);
+  --invest-surface: var(--ops-surface, #fff);
+  --invest-canvas: var(--ops-canvas, #f3f5f9);
+  --invest-soft: var(--ops-soft, #efeff8);
+  --invest-edge: var(--ops-edge, #dde2ed);
+  --invest-strong: var(--ops-edge-strong, #bec8db);
+  --invest-accent: var(--ops-accent, #4e3bac);
+  --invest-tint: var(--ops-accent-soft, #eeeaff);
+  --invest-focus: var(--ops-focus, #6552db);
+  width: min(63rem, calc(100% - 2.25rem));
+  max-height: calc(100dvh - 2.25rem);
+  padding: 0;
+  border: 1px solid var(--invest-edge);
+  border-radius: 1.1rem;
+  background: var(--invest-canvas);
+  color: var(--invest-ink);
+  box-shadow: 0 24px 72px #13102168;
+  text-align: start;
+}
+
+#accountInvestigation::backdrop {
+  background: #181428aa;
+  backdrop-filter: blur(3px);
+}
+
+#accountInvestigation [hidden] { display: none !important; }
+
+#accountInvestigation :is(button, a, select, summary, [tabindex]):focus-visible {
+  outline: 2px solid var(--invest-focus);
+  outline-offset: 2px;
+}
+
+#accountInvestigation .account-investigation-header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-areas: "heading links close";
+  align-items: center;
+  gap: .7rem;
+  padding: .85rem 1.1rem;
+  color: var(--invest-ink);
+  background: var(--invest-surface);
+  border-color: var(--invest-edge);
+}
+
+#accountInvestigation .account-investigation-heading {
+  grid-area: heading;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: .75rem;
+}
+
+#accountInvestigation .account-investigation-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 2.4rem;
+  height: 2.4rem;
+  border-radius: .72rem;
+  background: var(--ops-header, #211d31);
+  color: var(--ops-amber, #ffc36d);
+}
+
+#accountInvestigation .account-investigation-eyebrow {
+  margin: 0;
+  color: var(--invest-accent);
+  font-size: .62rem;
+  font-weight: 740;
+  letter-spacing: .095em;
+  line-height: 1.25;
+  text-transform: uppercase;
+}
+
+#accountInvestigation h2 {
+  margin: .22rem 0 0;
+  font-size: clamp(1.02rem, 3vw, 1.5rem);
+  letter-spacing: -.035em;
+  line-height: 1.15;
+}
+
+#accountInvestigation .account-investigation-links {
+  grid-area: links;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .4rem;
+}
+
+#accountInvestigation .account-investigation-header form { grid-area: close; margin: 0; }
+
+#accountInvestigation .account-investigation-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .35rem;
+  min-height: 38px;
+  padding: .45rem .65rem;
+  border: 1px solid var(--invest-strong);
+  border-radius: .6rem;
+  background: var(--invest-surface);
+  color: var(--invest-ink);
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 680;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+#accountInvestigation .account-investigation-control:is(:hover, :focus-visible):not(:disabled) {
+  border-color: var(--invest-accent);
+  color: var(--invest-accent);
+  background: var(--invest-tint);
+}
+
+#accountInvestigation .account-investigation-control:disabled { cursor: not-allowed; opacity: .55; }
+#accountInvestigation .account-investigation-close { width: 40px; min-height: 40px; padding: 0; font-size: 1rem; }
+
+#accountInvestigation .account-investigation-nav {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: .42rem;
+  padding: .55rem 1.1rem;
+  color: var(--invest-ink);
+  background: var(--invest-surface);
+  border-color: var(--invest-edge);
+}
+
+#accountInvestigation .account-investigation-nav button {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  min-height: 43px;
+  align-items: center;
+  justify-content: center;
+  gap: .32rem;
+  padding: .3rem;
+  border: 1px solid var(--invest-edge);
+  border-radius: .65rem;
+  background: var(--invest-canvas);
+  color: var(--invest-muted);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+#accountInvestigation .account-investigation-nav button:hover,
+#accountInvestigation .account-investigation-nav button[aria-pressed="true"] {
+  border-color: var(--invest-accent);
+  background: var(--invest-tint);
+  color: var(--invest-accent);
+}
+
+#accountInvestigation .account-investigation-nav small {
+  font-size: .68rem;
+  font-weight: 540;
+}
+
+#accountInvestigation .account-investigation-body {
+  padding: 1rem 1.1rem;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+#accountInvestigation .account-investigation-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .75rem;
+}
+
+#accountInvestigation .account-investigation-content { grid-column: 1 / -1; }
+
+#accountInvestigation .account-investigation-card {
+  min-width: 0;
+  margin: 0;
+  padding: .9rem;
+  border: 1px solid var(--invest-edge);
+  border-radius: .85rem;
+  background: var(--invest-surface);
+  color: var(--invest-ink);
+}
+
+#accountInvestigation .account-investigation-card-heading { margin: 0 0 .6rem; }
+#accountInvestigation .account-investigation-card h3,
+#accountInvestigation .account-investigation-scope h3 {
+  margin: 0;
+  font-size: 1.04rem;
+  line-height: 1.3;
+  letter-spacing: -.015em;
+}
+#accountInvestigation .account-investigation-card-heading h3:not(:first-child) { margin-top: .15rem; }
+#accountInvestigation :is(.account-investigation-card-heading, .account-investigation-scope) p:not(.account-investigation-eyebrow) {
+  margin: .22rem 0 0;
+  color: var(--invest-muted);
+  font-size: .78rem;
+}
+
+#accountInvestigation .account-investigation-scope {
+  justify-content: space-between;
+  margin: .95rem 0 .55rem;
+}
+
+#accountInvestigation .account-investigation-period label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: .5rem;
+  row-gap: .25rem;
+  color: var(--invest-muted);
+  font-size: .78rem;
+  font-weight: 640;
+}
+
+#accountInvestigation .account-investigation-period select {
+  min-height: 38px;
+  padding: .45rem .6rem;
+  border: 1px solid var(--invest-strong);
+  border-radius: .55rem;
+  background: var(--invest-surface);
+  color: var(--invest-ink);
+  font: inherit;
+}
+
+#accountInvestigation .account-investigation-metrics {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+  gap: .45rem;
+  margin: 0;
+}
+
+#accountInvestigation #accountIdentity .account-investigation-metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
+#accountInvestigation .account-investigation-metrics > div {
+  min-width: 0;
+  padding: .57rem .65rem;
+  border-color: var(--invest-edge);
+  border-radius: .6rem;
+  background: var(--invest-canvas);
+}
+
+#accountInvestigation .account-investigation-metrics > .is-emphasis {
+  background: var(--invest-tint);
+}
+
+#accountInvestigation .account-investigation-metrics dt { color: var(--invest-muted); font-size: .72rem; }
+#accountInvestigation .account-investigation-metrics dd { font-weight: 700; line-height: 1.32; }
+#accountInvestigation .account-investigation-metrics .is-emphasis dd { color: var(--invest-accent); }
+
+#accountInvestigation .account-investigation-status {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .6rem;
+  min-height: 3.4rem;
+  padding: .65rem .75rem;
+  border: 1px dashed var(--invest-strong);
+  border-radius: .6rem;
+  background: var(--invest-canvas);
+  color: var(--invest-muted);
+  font-size: .81rem;
+}
+
+#accountInvestigation .account-investigation-status.is-loading { justify-content: flex-start; }
+#accountInvestigation .account-investigation-status.is-error {
+  border-style: solid;
+  border-color: var(--ops-danger, #9b293d);
+  background: var(--ops-danger-soft, #fff0f1);
+  color: var(--ops-danger, #9b293d);
+}
+#accountInvestigation .account-investigation-status p { margin: 0; }
+#accountInvestigation .account-investigation-status strong + p { margin-top: .15rem; }
+
+#accountInvestigation .account-investigation-spinner {
+  width: .95rem;
+  height: .95rem;
+  flex: none;
+  border: 2px solid var(--invest-edge);
+  border-top-color: var(--invest-accent);
+  border-radius: 50%;
+  animation: account-investigation-spin .7s linear infinite;
+}
+
+@keyframes account-investigation-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) {
+  #accountInvestigation .account-investigation-spinner { animation: none; }
+}
+
+#accountInvestigation .account-investigation-note {
+  margin: 0 0 .55rem;
+  padding: .55rem .65rem;
+  border-inline-start: .2rem solid var(--ops-amber, #eba94b);
+  background: var(--invest-soft);
+  color: var(--invest-muted);
+}
+
+#accountInvestigation .account-investigation-trend {
+  margin: .65rem 0 0;
+  padding: .7rem .8rem;
+  border: 1px solid var(--invest-edge);
+  border-radius: .6rem;
+}
+
+#accountInvestigation .account-investigation-trend figcaption { margin-bottom: .38rem; font-size: .82rem; font-weight: 700; }
+#accountInvestigation .account-investigation-trend ol { display: grid; gap: .3rem; margin: 0; padding: 0; list-style: none; }
+#accountInvestigation .account-investigation-trend li {
+  display: grid;
+  grid-template-columns: 4.7rem minmax(0, 1fr) minmax(1.6rem, auto);
+  align-items: center;
+  gap: .38rem;
+  color: var(--invest-muted);
+  font-size: .75rem;
+}
+#accountInvestigation .account-investigation-trend strong { color: var(--invest-ink); text-align: end; }
+#accountInvestigation .account-investigation-trend meter {
+  width: 100%;
+  height: .72rem;
+  appearance: none;
+  accent-color: var(--invest-accent);
+}
+#accountInvestigation .account-investigation-trend meter::-webkit-meter-bar { background: var(--invest-soft); border: 0; }
+#accountInvestigation .account-investigation-trend meter::-webkit-meter-optimum-value { background: var(--invest-accent); }
+#accountInvestigation .account-investigation-trend meter::-moz-meter-bar { background: var(--invest-accent); }
+
+#accountInvestigation .account-investigation-disclosure {
+  margin-top: .65rem;
+  border: 1px solid var(--invest-edge);
+  border-radius: .6rem;
+}
+#accountInvestigation .account-investigation-disclosure summary {
+  padding: .55rem .65rem;
+  color: var(--invest-accent);
+  font-weight: 680;
+  cursor: pointer;
+}
+#accountInvestigation .account-investigation-disclosure > .account-investigation-table { margin: 0; border: 0; }
+
+#accountInvestigation .account-investigation-table {
+  max-height: none;
+  margin-top: .5rem;
+  overflow: auto hidden;
+  border-color: var(--invest-edge);
+  border-radius: .65rem;
+}
+#accountInvestigation .account-investigation-table :is(th, td) { padding: .45rem .55rem; border-color: var(--invest-edge); }
+#accountInvestigation .account-investigation-table table { font-size: .8rem; }
+#accountInvestigation .account-investigation-table th { position: static; background: var(--invest-soft); color: var(--invest-muted); font-weight: 650; }
+#accountInvestigation .account-investigation-table tbody tr:nth-child(even) { background: var(--invest-canvas); }
+#accountInvestigation .account-investigation-table tbody tr:last-child td { border-bottom: none; }
+#accountInvestigation .account-investigation-cell-label { display: none; }
+#accountInvestigation [data-investigation-panel="transfers"] .account-investigation-table td:nth-child(5) { white-space: normal; }
+#accountInvestigation [data-investigation-panel="transfers"] .account-investigation-table td:nth-child(5) .account-investigation-cell-value { white-space: pre-wrap; }
+#accountInvestigation .account-investigation-table td time { white-space: normal; }
+#accountInvestigation .account-investigation-table a,
+#accountInvestigation .account-investigation-table .account-link,
+#accountInvestigation .account-investigation-metrics :is(a, .account-link) { color: var(--invest-accent); font-weight: 680; }
+
+#accountInvestigation .account-investigation-result-count { margin: .6rem 0 .2rem; color: var(--invest-muted); font-size: .76rem; }
+#accountInvestigation .account-investigation-pages { margin-bottom: 0; color: var(--invest-muted); font-size: .78rem; }
+
+@media (max-width: 680px) {
+  #accountInvestigation { width: calc(100% - .75rem); max-height: calc(100dvh - .75rem); border-radius: .82rem; }
+  #accountInvestigation .account-investigation-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "heading close" "links links";
+    gap: .4rem;
+    padding: .55rem .65rem;
+  }
+  #accountInvestigation .account-investigation-mark { width: 2rem; height: 2rem; }
+  #accountInvestigation .account-investigation-close { width: 38px; min-height: 38px; }
+  #accountInvestigation .account-investigation-header .account-investigation-links > * { min-height: 32px; padding-block: .25rem; }
+  #accountInvestigation .account-investigation-nav { gap: .24rem; padding: .35rem .65rem; }
+  #accountInvestigation .account-investigation-nav button { flex-direction: column; gap: .1rem; min-height: 39px; font-size: .68rem; }
+  #accountInvestigation .account-investigation-nav small { font-size: .57rem; }
+  #accountInvestigation #accountIdentity .account-investigation-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #accountInvestigation .account-investigation-body { padding: .6rem; scrollbar-gutter: auto; }
+  #accountInvestigation .account-investigation-card { padding: .65rem; }
+  #accountInvestigation .account-investigation-overview-grid { grid-template-columns: minmax(0, 1fr); gap: .58rem; }
+  #accountInvestigation .account-investigation-table {
+    border: 0;
+    border-radius: 0;
+    overflow: visible;
+  }
+  #accountInvestigation .account-investigation-table table { display: block; }
+  #accountInvestigation .account-investigation-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+  #accountInvestigation .account-investigation-table tbody { display: grid; gap: .45rem; }
+  #accountInvestigation .account-investigation-table .account-investigation-cell-label {
+    display: block;
+    margin-bottom: .12rem;
+    color: var(--invest-muted);
+    font-size: .64rem;
+    font-weight: 650;
+  }
+  #accountInvestigation .account-investigation-table .account-investigation-cell-value { overflow-wrap: anywhere; }
+  #accountInvestigation .account-investigation-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: .5rem;
+    padding: .32rem .55rem;
+    border: 1px solid var(--invest-edge);
+    border-radius: .55rem;
+    background: var(--invest-canvas);
+  }
+  #accountInvestigation .account-investigation-table td { min-width: 0; padding: .24rem .03rem; border: 0; }
+  #accountInvestigation .account-investigation-disclosure .account-investigation-table { margin: .1rem .5rem .5rem; }
+  #accountInvestigation [data-investigation-panel="transfers"] .account-investigation-table td:nth-child(5) {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  #accountInvestigation .account-investigation-pages { justify-content: space-between; gap: .28rem; }
+}
+
+@media (max-width: 350px) {
+  #accountInvestigation .account-investigation-nav button { padding-inline: .08rem; font-size: .64rem; }
+}

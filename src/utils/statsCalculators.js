@@ -1,7 +1,7 @@
 // src/utils/statsCalculators.js
 
 import { allPosts, flaggedPosts, moderationSettings } from '../config.js';
-import { formatDate, parseHiveDate, extractPostApp, normalizeAppName } from './helpers.js';
+import { formatDate, parseHiveDate, extractPostApp, normalizeAppName, renderPublicationTime } from './helpers.js';
 import { viewAuthorPosts, moderateAuthor } from '../ui/modals.js'; // Importar funções de ação
 import { accountLinkHtml } from '../ui/accountInvestigation.js';
 import { fetchHafStats, HAF_STATS_PATHS } from '../api/hafStatsService.js';
@@ -21,38 +21,38 @@ function loadChartLibrary() {
 }
 export let authorStatsMap = new Map();
 
-// Mova loadRankingByPosts para cá
+const RANK_PAGE_SIZE = 20;
+const rankViews = {
+  posts: { id: 'Posts', filter: 'rankingTimeFilter', max: 100, page: 1 },
+  payout: { id: 'Payout', filter: 'payoutTimeFilter', max: 1500, page: 1 },
+};
+
 export function loadRankingByPosts() {
-  const timeFilter = parseInt(
-    document.getElementById("rankingTimeFilter").value
+  loadRanking('posts');
+}
+
+export function loadRankingByPayout() {
+  loadRanking('payout');
+}
+
+function loadRanking(type) {
+  const view = rankViews[type];
+  const filter = document.getElementById(view.filter);
+  filter.onchange = () => {
+    view.page = 1;
+    loadRanking(type);
+  };
+  const hours = Number(filter.value);
+  const authors = hours === PAYOUT_WEEK_HOURS
+    ? getWeeklyAuthorPayouts()
+    : calculateAuthorPayouts(hours, Date.now()).authors;
+  const ranked = [...authors.values()].sort((a, b) =>
+    (type === 'posts' ? b.posts - a.posts : b.totalPayout - a.totalPayout) ||
+    a.author.localeCompare(b.author)
   );
-  const cutoffDate = new Date(Date.now() - timeFilter * 60 * 60 * 1000);
-
-  const authorStats = Object.create(null);
-
-  allPosts.forEach((post) => {
-    // ... corpo da função ...
-    if (parseHiveDate(post.created) > cutoffDate) {
-      if (!authorStats[post.author]) {
-        authorStats[post.author] = {
-          posts: 0,
-          totalPayout: 0,
-          lastPost: post.created,
-        };
-      }
-      authorStats[post.author].posts++;
-      authorStats[post.author].totalPayout += parseFloat(
-        post.pending_payout_value || 0
-      );
-    }
-  });
-
-  const ranking = Object.entries(authorStats)
-    .map(([author, stats]) => ({ author, ...stats }))
-    .sort((a, b) => b.posts - a.posts)
-    .slice(0, 100);
-
-  displayRanking(ranking, "posts", "rankingPostsContainer");
+  view.total = ranked.length;
+  view.rows = ranked.slice(0, view.max);
+  displayRanking(type);
 }
 
 const HOUR = 3600000;
@@ -101,71 +101,74 @@ export function getAuthorPendingPayout7d(author) {
   return getWeeklyAuthorPayouts().get(author)?.totalPayout;
 }
 
-export function loadRankingByPayout() {
-  const filter = document.getElementById("payoutTimeFilter");
-  filter.onchange = loadRankingByPayout;
-  const hours = Number(filter.value);
-  const authors = hours === PAYOUT_WEEK_HOURS
-    ? getWeeklyAuthorPayouts()
-    : calculateAuthorPayouts(hours, Date.now()).authors;
-  const ranking = [...authors.values()]
-    .sort((a, b) => b.totalPayout - a.totalPayout)
-    .slice(0, 1500);
+function displayRanking(type) {
+  const view = rankViews[type];
+  const { id, rows, total } = view;
+  const container = document.getElementById('ranking' + id + 'Container');
+  const pageCount = Math.max(1, Math.ceil(rows.length / RANK_PAGE_SIZE));
+  view.page = Math.max(1, Math.min(pageCount, view.page));
+  const start = (view.page - 1) * RANK_PAGE_SIZE;
+  const stop = Math.min(start + RANK_PAGE_SIZE, rows.length);
+  const empty = rows.length === 0;
 
-  displayRanking(ranking, "payout", "rankingPayoutContainer");
-}
+  container.hidden = empty;
+  document.getElementById('rank' + id + 'Empty').hidden = !empty;
+  setText('rank' + id + 'Summary', empty ? 'No authors ranked' :
+    (total > rows.length ? `Top ${formatStat(rows.length)} of ${formatStat(total)} authors` :
+      `${formatStat(total)} ${total === 1 ? 'author' : 'authors'} ranked`) +
+    ` · Showing ${formatStat(start + 1)}–${formatStat(stop)}`);
+  document.getElementById('rank' + id + 'Pagination').hidden = pageCount === 1;
+  setText('rank' + id + 'Page', `Page ${view.page} of ${pageCount}`);
+  for (const [action, change, disabled] of [
+    ['Previous', -1, view.page === 1], ['Next', 1, view.page === pageCount],
+  ]) {
+    const button = document.getElementById('rank' + id + action);
+    button.disabled = disabled;
+    button.onclick = () => {
+      view.page += change;
+      displayRanking(type);
+      if (button.disabled) {
+        const other = document.getElementById('rank' + id + (change > 0 ? 'Previous' : 'Next'));
+        other.focus({ preventScroll: true });
+      }
+    };
+  }
 
-// Mova displayRanking para cá
-function displayRanking(ranking, type, containerId) {
-  const container = document.getElementById(containerId);
-  container.innerHTML = "";
-
-  ranking.forEach((item, index) => {
-    // ... corpo da função ...
-    const div = document.createElement("div");
-    div.className = "ranking-item";
-
-    let rankClass = "";
-    if (index === 0) rankClass = "first";
-    else if (index === 1) rankClass = "second";
-    else if (index === 2) rankClass = "third";
-
+  const items = rows.slice(start, stop).map((item, index) => {
+    const rank = start + index + 1;
+    const div = document.createElement('li');
+    div.className = 'ranking-item insights-ranking-row';
+    div.value = rank;
     div.innerHTML = `
-            <div class="ranking-rank ${rankClass}">${index + 1}</div>
-            <div class="ranking-info">
-                <div class="ranking-author"></div>
-                <div class="ranking-stats">
-                    <span class="ranking-stat">
-                        Posts: <strong>${item.posts}</strong>
-                    </span>
-                    <span class="ranking-stat">
-                        Payout: <strong>$${item.totalPayout.toFixed(2)}</strong>
-                    </span>
-                    <span class="ranking-stat">
-                        Last: ${formatDate(item.lastPost)}
-                    </span>
-                </div>
-            </div>
-            <div class="ranking-actions">
-                <button type="button" class="btn-icon view-author" aria-label="View author posts">
-                    <i class="fas fa-eye"></i>
-                </button>
-                <button type="button" class="btn-icon moderate-author" aria-label="Moderate author">
-                    <i class="fas fa-user-shield"></i>
-                </button>
-            </div>
-        `;
+      <div class="ranking-rank insights-rank-number${rank <= 3 ? ' is-leading' : ''}" aria-label="Rank ${rank}">${rank}</div>
+      <div class="ranking-info">
+        <div class="ranking-author"></div>
+        <div class="insights-ranking-time">Latest · ${renderPublicationTime(item.lastPost)}</div>
+      </div>
+      <span class="insights-ranking-stat${type === 'posts' ? ' is-primary' : ''}">
+        <span>Entries</span><strong>${formatStat(item.posts)}</strong>
+      </span>
+      <span class="insights-ranking-stat${type === 'payout' ? ' is-primary' : ''}">
+        <span>Pending payout</span><strong>${formatStat(item.totalPayout, 3, ' HBD')}</strong>
+      </span>
+      <div class="ranking-actions insights-ranking-actions">
+        <button type="button" class="insights-button view-author">
+          <i class="fas fa-list" aria-hidden="true"></i> <span>Posts</span>
+        </button>
+        <button type="button" class="insights-button moderate-author">
+          <i class="fas fa-user-shield" aria-hidden="true"></i> <span>Review</span>
+        </button>
+      </div>`;
     div.querySelector('.ranking-author').innerHTML = accountLinkHtml(item.author);
-
-    div
-      .querySelector(".view-author")
-      .addEventListener("click", () => viewAuthorPosts(item.author));
-    div
-      .querySelector(".moderate-author")
-      .addEventListener("click", () => moderateAuthor(item.author));
-
-    container.appendChild(div);
+    const authorPosts = div.querySelector('.view-author');
+    authorPosts.setAttribute('aria-label', 'View posts by @' + item.author);
+    authorPosts.addEventListener('click', () => viewAuthorPosts(item.author));
+    const reviewAuthor = div.querySelector('.moderate-author');
+    reviewAuthor.setAttribute('aria-label', 'Review @' + item.author);
+    reviewAuthor.addEventListener('click', () => moderateAuthor(item.author));
+    return div;
   });
+  container.replaceChildren(...items);
 }
 
 export function loadStatistics() {
@@ -318,10 +321,71 @@ function setText(id, value) {
   document.getElementById(id).textContent = value;
 }
 
+function updateChartValues(canvas, hasData, config) {
+  const details = document.getElementById(canvas.id + 'Values');
+  if (!details) return;
+  details.hidden = !hasData;
+  const container = details.querySelector('div');
+  let rendered = false;
+  function fillValues() {
+    if (!details.open || rendered) return;
+    rendered = true;
+    const table = document.createElement('table');
+    table.setAttribute('aria-label', canvas.getAttribute('aria-label') + ' data');
+    const header = table.createTHead().insertRow();
+    const columns = ['Period or category', ...config.data.datasets.map(dataset => dataset.label)];
+    for (const name of columns) {
+      const th = document.createElement('th');
+      th.scope = 'col';
+      th.textContent = name;
+      header.append(th);
+    }
+    const body = table.createTBody();
+    const percent = canvas.id === 'hafEngagementChart';
+    config.data.labels.forEach((label, i) => {
+      const row = body.insertRow();
+      const title = document.createElement('th');
+      title.scope = 'row';
+      title.textContent = label;
+      row.append(title);
+      for (const series of config.data.datasets) {
+        row.insertCell().textContent = formatStat(series.data[i], percent ? 1 : 0, percent ? '%' : '');
+      }
+    });
+    container.replaceChildren(table);
+  }
+  details.ontoggle = hasData ? fillValues : null;
+  if (hasData) fillValues();
+  else container.replaceChildren();
+}
+
+function applyChartTheme(canvas, config) {
+  const css = getComputedStyle(canvas);
+  const text = css.getPropertyValue('--ops-text-soft').trim();
+  const edge = css.getPropertyValue('--ops-edge').trim();
+  const dark = document.body.classList.contains('theme-dark');
+  const seriesPalette = dark ? {
+    '#3157d5': '#a5b2ff', '#138a63': '#63d4b0', '#7651b5': '#bdabff', '#b23745': '#ffa8ad',
+  } : {};
+  const tone = color => seriesPalette[color?.slice(0, 7)] ? seriesPalette[color.slice(0, 7)] + color.slice(7) : color;
+  config.data.datasets.forEach(series => {
+    series.borderColor = tone(series.borderColor);
+    series.backgroundColor = tone(series.backgroundColor);
+  });
+  const options = config.options;
+  options.color = text;
+  for (const axis of Object.values(options.scales || {})) {
+    axis.ticks = { ...axis.ticks, color: axis.position === 'right' ? tone('#b23745') : text };
+    axis.grid = { ...axis.grid, color: edge };
+  }
+  return config;
+}
+
 function renderChart(canvasId, hasData, config, messageText = '') {
   const canvas = document.getElementById(canvasId);
   const message = document.getElementById(canvasId + 'Status');
   const version = Symbol();
+  updateChartValues(canvas, hasData, config);
   chartRenderVersion.set(canvasId, version);
   chartInstances[canvasId]?.destroy();
   delete chartInstances[canvasId];
@@ -347,7 +411,7 @@ function renderChart(canvasId, hasData, config, messageText = '') {
     }
     present(messageText, true);
     try {
-      chartInstances[canvasId] = new Chart(canvas, config);
+      chartInstances[canvasId] = new Chart(canvas, applyChartTheme(canvas, config));
     } catch (error) {
       console.warn('Could not render chart:', error.message);
       present('Chart could not be displayed.', false);
@@ -562,21 +626,20 @@ function updateNetworkStatus() {
   const states = [...networkRequests.values()];
   const pending = states.some(state => state.pending);
   const available = states.filter(state => state.rows.length).length;
-  const failures = Object.entries(networkMetrics).flatMap(([key, metric]) => {
-    const error = networkRequests.get(key)?.error;
-    return error ? [metric.path + ': ' + error] : [];
-  });
+  const failures = states.filter(state => state.error).length;
+  const refreshed = states.filter(state => state.rows.length && !state.error).length;
   const total = Object.keys(networkMetrics).length;
   const status = document.getElementById('hafStatsStatus');
   status.textContent = pending ? 'Updating network data…'
-    : available === total && !failures.length ? 'Live network data'
-    : available ? 'Partial network data'
-    : 'Network data unavailable';
-  status.title = failures.join('\n');
-  status.classList.toggle('is-error', !pending && Boolean(failures.length));
+    : refreshed === total ? 'All network metrics loaded'
+    : available > 0 && refreshed === 0 ? 'Showing last loaded data'
+    : available ? `${available} of ${total} metrics available`
+    : failures ? 'Network data unavailable' : 'No network data for this period';
+  status.dataset.state = pending ? 'pending' : refreshed === total ? 'ready' : available ? 'partial' : 'empty';
+  status.classList.toggle('is-error', !pending && failures > 0 && !available);
   document.getElementById('refreshHafStatsBtn').disabled = pending;
   const updated = Math.max(...states.map(state => state.updatedAt?.getTime() ?? 0));
-  setText('hafStatsUpdatedAt', updated ? ' · Last response ' + new Date(updated).toLocaleTimeString() : '');
+  setText('hafStatsUpdatedAt', updated ? ' · Last successful response ' + new Date(updated).toLocaleTimeString() : '');
 }
 
 let cacheStatusRequest = 0;
@@ -620,7 +683,7 @@ export function updateStatsSummary() {
   }
 
   setText('totalPostsCount', formatStat(posts.length));
-  setText('avgPayout', '$' + formatStat(calculateAveragePayout(posts), 2));
+  setText('avgPayout', formatStat(calculateAveragePayout(posts), 2, ' HBD'));
   setText('cacheStatsCount', formatStat(allPosts.length));
   setText('avgPostsPerAuthor', formatStat(authorCounts.size ? posts.length / authorCounts.size : 0, 1));
   setText('deletionRate', formatStat(posts.length ? deletedPosts / posts.length * 100 : 0, 1, '%'));

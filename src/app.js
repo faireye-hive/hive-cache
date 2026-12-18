@@ -8,13 +8,15 @@ import { updatePostsDisplay, updateSystemStatus, refreshPostsDisplay, selectAppF
 import { loadSettings, applySettings, saveSettings } from './core/settings.js';
 import { initLoginSystem } from './core/auth.js';
 import { initNavigation } from './core/navigation.js';
+import { initModalAccessibility } from './ui/modalAccessibility.js';
+import { initLocalReset } from './ui/localReset.js';
 import { initModalListeners, openMutedUsersManager, closeModal } from './ui/modals.js';
 import { initOnchainBlacklistModal, openOnchainBlacklistModal } from './ui/onchainBlacklistModal.js';
 import { initDownvoteModal, openDownvoteModal } from './ui/downvoteModal.js';
 import { loadInitialData, loadPosts, showCacheStats, clearCache, syncBlockchainFromNetwork } from './api/dataLoader.js';
 import { initServerCacheAccess } from './api/cacheAccess.js';
 import { loadReputationsBackupFile } from './api/reputationService.js';
-import { searchPosts, applyFilter, performAdvancedSearch } from './moderation/filtering.js';
+import { searchPosts, applyFilter, initAdvancedSearch, initFlaggedQueue } from './moderation/filtering.js';
 import { initAccountInvestigation } from './ui/accountInvestigation.js';
 import { initBlacklistRanking } from './moderation/blacklistRanking.js';
 import { moderationSettings, setPostsPerPage, setCurrentPage,
@@ -32,7 +34,6 @@ import { syncBlockchainRpcFromNetwork } from './api/dataLoader.js';
 // O ideal é evitar isso, mas mantemos para funções que não foram alteradas
 window.loadPosts = loadPosts;
 window.showCacheStats = showCacheStats;
-window.clearCache = clearCache;
 window.openMutedUsersManager = openMutedUsersManager;
 window.closeModal = closeModal;
 window.syncBlockchainFromNetwork = syncBlockchainFromNetwork;
@@ -44,17 +45,10 @@ window.openHybridSyncModal = openHybridSyncModal;
 
 // Funções de Ação/Eventos
 function initEventListeners() {
-  const syncBtn = document.getElementById("syncBlockchainBtn");
-  if (syncBtn) {
-    syncBtn.addEventListener("click", () => { void syncBlockchainFromNetwork().catch(() => {}); });
-  }
   document.getElementById("refreshBtn").addEventListener("click", loadPosts);
   document
     .getElementById("cacheStatsBtn")
     .addEventListener("click", showCacheStats);
-  document
-    .getElementById("clearCacheBtn")
-    .addEventListener("click", clearCache);
 
   document
     .getElementById("mutedUsersBtn")
@@ -86,10 +80,6 @@ function initEventListeners() {
     });
   });
 
-  // Busca avançada
-  document
-    .getElementById("performAdvancedSearch")
-    .addEventListener("click", performAdvancedSearch);
 }
 
 
@@ -107,8 +97,12 @@ document.addEventListener("DOMContentLoaded", async function () {
   initHybridSyncModal();
   void initServerCacheAccess();
   initRecentPostsControls();
+  initAdvancedSearch();
+  initFlaggedQueue();
   initBlacklistRanking();
   initAccountInvestigation();
+  initModalAccessibility();
+  window.clearCache = initLocalReset(clearCache);
   await loadReputationsBackupFile();
   await loadInitialData();
   updateSystemStatus();
