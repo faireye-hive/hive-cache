@@ -2,6 +2,7 @@
 
 import { showNotification } from '../ui/notifications.js';
 import { getReputationSyncMode } from '../config.js';
+import { canWriteServerCache } from './cacheAccess.js';
 
 const STORAGE_KEY = 'hive_author_reputations_v1';
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 dias de validade no cache
@@ -75,6 +76,7 @@ let pendingServerBackup = {};
 let serverBackupTimeout = null;
 
 function scheduleServerReputationBackup(scoresObj) {
+  if (!canWriteServerCache()) return;
   Object.assign(pendingServerBackup, scoresObj);
   if (serverBackupTimeout) clearTimeout(serverBackupTimeout);
   serverBackupTimeout = setTimeout(async () => {

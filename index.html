@@ -7,17 +7,11 @@
     <meta name="description" content="Dashboard for monitoring, analyzing, and moderating Hive blockchain posts and comments with risk analysis and statistics" />
     <meta property="og:title" content="Hive Moderation Dashboard" />
     <meta property="og:description" content="Dashboard for monitoring, analyzing, and moderating Hive blockchain posts and comments with risk analysis and statistics" />
-    <link
-      rel="stylesheet"
-      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"
-    />
-    <link
-      href="https://fonts.googleapis.com/css2?family=Roboto:wght@300;400;500;700&display=swap"
-      rel="stylesheet"
-    />
     <link rel="stylesheet" href="style.css" />
+    <link rel="stylesheet" href="src/workspace.css" />
   </head>
   <body>
+    <a class="skip-workspace" href="#workspace-main">Skip to workspace</a>
     <!-- Sistema de Login com Hive Keychain -->
     <div id="loginModal" class="modal hidden">
       <div class="modal-content" style="max-width: 480px;">
@@ -74,14 +68,21 @@
     </div>
 
     <!-- Barra de Navegação -->
-    <nav class="navbar">
+    <header class="navbar">
       <div class="nav-brand">
-        <i class="fas fa-hive"></i>
-        <h1>Hive Moderation Dashboard</h1>
+        <svg class="workspace-mark" width="38" height="38" viewBox="0 0 38 38" aria-hidden="true">
+          <rect width="38" height="38" rx="10" fill="currentColor" />
+          <path d="m19 7 10.5 6v12L19 31 8.5 25V13L19 7Zm0 6-5 2.9v5.8l5 2.9 5-2.9v-5.8L19 13Z" fill="#281d10" fill-rule="evenodd"/>
+          <path d="m14 15.9 5 2.9 5-2.9M19 18.8v5.8" fill="none" stroke="#281d10" stroke-width="1.5" stroke-linejoin="round"/>
+        </svg>
+        <div class="brand-copy">
+          <p class="workspace-label">Hive · Operations</p>
+          <h1>Moderation <span>Dashboard</span></h1>
+        </div>
       </div>
       <div class="nav-user" id="userInfo">
-        <button id="navBlacklistBtn" class="btn-action btn-blacklist-nav" title="Manage the Hive Blockchain blacklist (Custom JSON)">
-          <i class="fas fa-shield-virus"></i> Blacklist On-Chain
+        <button type="button" id="navBlacklistBtn" class="btn-action btn-blacklist-nav" title="Manage the Hive Blockchain blacklist (Custom JSON)" aria-label="On-chain blacklist">
+          <i class="fas fa-shield-virus" aria-hidden="true"></i> <span>On-chain blacklist</span>
         </button>
 
         <div class="user-profile-badge" id="userProfileBadge">
@@ -92,143 +93,61 @@
           </span>
         </div>
 
-        <button id="openLoginNavBtn" class="btn-action btn-login-nav" title="Connect Hive Keychain">
-          <i class="fas fa-key"></i> Connect
+        <button type="button" id="openLoginNavBtn" class="btn-action btn-login-nav" title="Connect Hive Keychain">
+          <i class="fas fa-key" aria-hidden="true"></i> <span>Connect</span>
         </button>
 
         <!-- Botão de Settings -->
-        <button id="settingsBtn" class="btn-icon" title="Settings">
+        <button type="button" id="settingsBtn" class="btn-icon" title="Settings" aria-label="Settings">
           <i class="fas fa-cog"></i>
         </button>
 
-        <button id="logoutBtn" class="btn-logout hidden" title="Sign out">
+        <button type="button" id="logoutBtn" class="btn-logout hidden" title="Sign out" aria-label="Sign out">
           <i class="fas fa-sign-out-alt"></i> Sign out
         </button>
       </div>
-    </nav>
-
-    <!-- Barra de Ferramentas -->
-    <div class="toolbar">
-      <div class="search-box">
-        <i class="fas fa-search"></i>
-        <input
-          type="text"
-          id="searchInput"
-          placeholder="Search by author, title, content, tags..."
-        />
-        <select id="searchFilter">
-          <option value="all">All</option>
-          <option value="author">Author</option>
-          <option value="title">Title</option>
-          <option value="content">Content</option>
-          <option value="tags">Tags</option>
-          <option value="app">App</option>
-        </select>
-      </div>
-      <div class="toolbar-actions">
-        <button
-          id="syncRpcBtn"
-          class="btn-action"
-          style="background-color: #2980b9;"
-          title="Sync the latest posts directly via Hive RPC (without HAFSQL; fast and cached)"
-        >
-          <i class="fas fa-bolt"></i> Sync (No HAFSQL)
-        </button>
-        <button
-          id="syncBlockchainBtn"
-          class="btn-action"
-          style="background-color: #27ae60;"
-          title="Download the last seven days of Hive posts and comments from HAFSQL"
-        >
-          <i class="fas fa-cloud-download-alt"></i> Sync 7 Days (HAFSQL)
-        </button>
-        <button
-          id="hybridSyncBtn"
-          class="btn-action"
-          style="background-color: #8e44ad;"
-          title="Open hybrid sync and reputation cache settings"
-        >
-          <i class="fas fa-layer-group"></i> Hybrid Sync
-        </button>
-        <button id="refreshBtn" class="btn-action" title="Reload posts from cache">
-          <i class="fas fa-sync-alt"></i> Refresh
-        </button>
-        <button id="cacheStatsBtn" class="btn-action">
-          <i class="fas fa-chart-bar"></i> Cache Stats
-        </button>
-        <button id="clearCacheBtn" class="btn-action btn-danger">
-          <i class="fas fa-trash"></i> Clear Cache
-        </button>
-        <button
-          id="mutedUsersBtn"
-          class="btn-primary"
-          title="Manage hidden users"
-        >
-          <i class="fas fa-eye-slash"></i> Hidden Users
-        </button>
-      </div>
-    </div>
+    </header>
 
     <!-- Main Content -->
     <div class="container">
-
-
-
-      <!-- Sidebar -->
-      <div class="sidebar">
-        <div class="sidebar-section">
-          <h3><i class="fas fa-tachometer-alt"></i> Dashboard</h3>
+      <aside class="sidebar" aria-label="Workspace sidebar">
+        <nav class="sidebar-section" aria-label="Workspace sections">
+          <p class="rail-label">Review workspace</p>
           <ul class="nav-menu">
-            <li class="active" data-section="posts">
-              <i class="fas fa-newspaper"></i> Recent Posts
-            </li>
-            <li data-section="ranking-posts">
-              <i class="fas fa-trophy"></i> Post Rankings
-            </li>
-            <li data-section="ranking-payout">
-              <i class="fas fa-money-bill-wave"></i> Payout Rankings
-            </li>
-            <li data-section="moderation">
-              <i class="fas fa-user-shield"></i> Moderation
-            </li>
-            <li data-section="flagged">
-              <i class="fas fa-flag"></i> Flagged
-            </li>
-            <li data-section="search">
-              <i class="fas fa-search"></i> Advanced Search
-            </li>
-            <li data-section="stats">
-              <i class="fas fa-chart-pie"></i> Statistics
-            </li>
+            <li><button type="button" class="nav-link" data-section="posts" aria-controls="posts-section" aria-current="page"><i class="fas fa-newspaper" aria-hidden="true"></i><span>Recent Posts</span></button></li>
+            <li><button type="button" class="nav-link" data-section="ranking-posts" aria-controls="ranking-posts-section"><i class="fas fa-trophy" aria-hidden="true"></i><span>Post Rankings</span></button></li>
+            <li><button type="button" class="nav-link" data-section="ranking-payout" aria-controls="ranking-payout-section"><i class="fas fa-money-bill-wave" aria-hidden="true"></i><span>Payout Rankings</span></button></li>
+            <li><button type="button" class="nav-link" data-section="moderation" aria-controls="moderation-section"><i class="fas fa-user-shield" aria-hidden="true"></i><span>Moderation</span></button></li>
+            <li><button type="button" class="nav-link" data-section="flagged" aria-controls="flagged-section"><i class="fas fa-flag" aria-hidden="true"></i><span>Flagged</span></button></li>
+            <li><button type="button" class="nav-link" data-section="search" aria-controls="search-section"><i class="fas fa-search" aria-hidden="true"></i><span>Advanced Search</span></button></li>
+            <li><button type="button" class="nav-link" data-section="stats" aria-controls="stats-section"><i class="fas fa-chart-pie" aria-hidden="true"></i><span>Statistics</span></button></li>
           </ul>
-        </div>
+        </nav>
 
-        <div class="sidebar-section">
-          <h3><i class="fas fa-filter"></i> Quick Filters</h3>
-          <div class="filter-buttons">
-            <button class="filter-btn active" data-filter="all">All</button>
-            <button class="filter-btn" data-filter="last-hour">
+        <div class="sidebar-section quick-filters" id="quickFilters">
+          <p class="rail-label" id="quickFilterLabel">Quick filters</p>
+          <div class="filter-buttons" role="group" aria-labelledby="quickFilterLabel">
+            <button class="filter-btn active" data-filter="all" aria-pressed="true">All</button>
+            <button class="filter-btn" data-filter="last-hour" aria-pressed="false">
               Last Hour
             </button>
-            <button class="filter-btn" data-filter="last-6h">Last 6 Hours</button>
-            <button class="filter-btn" data-filter="high-payout">
+            <button class="filter-btn" data-filter="last-6h" aria-pressed="false">Last 6 Hours</button>
+            <button class="filter-btn" data-filter="high-payout" aria-pressed="false">
               High Payout
             </button>
-            <button class="filter-btn" data-filter="flagged">
+            <button class="filter-btn" data-filter="flagged" aria-pressed="false">
               Flagged
             </button>
-            <button class="filter-btn" data-filter="deleted">Deleted</button>
+            <button class="filter-btn" data-filter="deleted" aria-pressed="false">Deleted</button>
           </div>
         </div>
 
-        <div class="sidebar-section">
-          <h3><i class="fas fa-chart-line"></i> System Status</h3>
+        <details class="sidebar-section rail-status">
+          <summary><span class="status-dot" aria-hidden="true"></span> Cache status</summary>
           <div class="status-info">
             <div class="status-item">
               <span class="status-label">Source:</span>
-              <span id="dataSourceBadge" class="status-value" style="color: #27ae60; font-weight: bold;">
-                <i class="fas fa-link"></i> Hive HAFSQL (Real)
-              </span>
+              <span id="dataSourceBadge" class="status-value">Checking…</span>
             </div>
             <div class="status-item">
               <span class="status-label">Cached Posts:</span>
@@ -239,55 +158,135 @@
               <span id="lastUpdate" class="status-value">-</span>
             </div>
             <div class="status-item">
-              <span class="status-label">Users Online:</span>
-              <span id="onlineUsers" class="status-value">1</span>
+              <span class="status-label">Cached Authors:</span>
+              <span id="onlineUsers" class="status-value">0</span>
             </div>
             <div class="status-item">
               <span class="status-label">Flagged Posts:</span>
               <span id="flaggedCount" class="status-value">0</span>
             </div>
           </div>
-        </div>
-      </div>
+        </details>
+      </aside>
 
-      <!-- Main Content -->
-      <main class="main-content">
+      <main class="main-content" id="workspace-main" tabindex="-1">
+        <div class="toolbar" role="region" aria-label="Cache tools">
+          <div class="search-box" role="search">
+            <svg class="workspace-search-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <circle cx="10.5" cy="10.5" r="6.5" fill="none" stroke="currentColor" stroke-width="1.8"/>
+              <path d="m15.4 15.4 4 4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+            </svg>
+            <input type="search" id="searchInput" aria-label="Search cached content" placeholder="Search cached content…" />
+            <select id="searchFilter" aria-label="Search field">
+              <option value="all">All fields</option>
+              <option value="author">Author</option>
+              <option value="title">Title</option>
+              <option value="content">Content</option>
+              <option value="tags">Tags</option>
+              <option value="app">App</option>
+            </select>
+          </div>
+          <div class="toolbar-actions">
+            <button type="button" id="syncRpcBtn" class="btn-action workspace-sync" title="Sync the latest posts directly through Hive RPC">
+              <i class="fas fa-bolt" aria-hidden="true"></i> Sync latest
+            </button>
+            <button type="button" id="refreshBtn" class="btn-action workspace-quiet" title="Reload posts from cache">
+              <i class="fas fa-sync-alt" aria-hidden="true"></i> Reload
+            </button>
+            <details class="workspace-actions" id="cacheActionsMenu">
+              <summary class="workspace-quiet">Cache tools</summary>
+              <div class="workspace-actions-panel">
+                <p class="workspace-menu-label">Data &amp; moderation</p>
+                <button type="button" id="syncBlockchainBtn" class="btn-action" title="Download the last seven days of Hive posts and comments from HAFSQL">
+                  <i class="fas fa-cloud-download-alt" aria-hidden="true"></i> Sync 7 days (HAFSQL)
+                </button>
+                <button type="button" id="hybridSyncBtn" class="btn-action" title="Open hybrid sync and reputation cache settings">
+                  <i class="fas fa-layer-group" aria-hidden="true"></i> Hybrid sync
+                </button>
+                <button type="button" id="cacheStatsBtn" class="btn-action"><i class="fas fa-chart-bar" aria-hidden="true"></i> Cache statistics</button>
+                <button type="button" id="mutedUsersBtn" class="btn-action" title="Manage hidden users">
+                  <i class="fas fa-eye-slash" aria-hidden="true"></i> Hidden users
+                </button>
+                <button type="button" id="clearCacheBtn" class="btn-action btn-danger">
+                  <i class="fas fa-trash" aria-hidden="true"></i> Clear cache
+                </button>
+              </div>
+            </details>
+          </div>
+        </div>
         <!-- Section: Recent Posts -->
         <section id="posts-section" class="content-section active">
-          <div class="section-header">
-            <h2><i class="fas fa-newspaper"></i> Recent Posts</h2>
+          <div class="section-header queue-heading">
+            <div>
+              <p class="section-kicker"><span aria-hidden="true"></span> Content watch</p>
+              <h2>Recent Posts</h2>
+              <p class="section-description">Review recent Hive posts and comments from your cache.</p>
+            </div>
+            <button type="button" id="btnHeaderBlacklistSync" class="btn-blacklist-pill" title="Sync and view on-chain blacklist" aria-label="Sync and view on-chain blacklist">
+              <i class="fas fa-shield-virus" aria-hidden="true"></i>
+              <span>Blacklist</span>
+              <span id="headerBlacklistCountBadge" class="badge-count-pill">0</span>
+            </button>
+          </div>
 
-
-            <div class="section-controls">
-              
+          <div class="queue-controls">
+            <div class="queue-primary-controls">
+              <label class="queue-field" for="sortCriteria"><span>Sort by</span>
               <select id="sortCriteria">
                 <option value="created-desc">Newest First</option>
                 <option value="payout-desc">Highest Payout</option>
                 <option value="risk-desc">Highest Risk</option>
-              </select>
+              </select></label>
 
+              <label class="queue-field" for="postTypeFilter"><span>Content</span>
               <select id="postTypeFilter">
                 <option value="all">All Posts</option>
                 <option value="only-posts">Original Posts Only</option>
                 <option value="only-comments">Comments Only</option>
-              </select>
+              </select></label>
 
+              <label class="queue-field queue-page-size" for="postsPerPage"><span>Page size</span>
+                <select id="postsPerPage">
+                  <option value="10">10 per page</option>
+                  <option value="25" selected>25 per page</option>
+                  <option value="50">50 per page</option>
+                  <option value="100">100 per page</option>
+                </select>
+              </label>
+
+              <div class="view-mode-toggle" id="viewModeToggleGroup" role="group" aria-label="Post layout">
+                <button type="button" id="viewModeGrid" class="btn-view-mode active" title="Grid view" aria-label="Grid view" aria-pressed="true">
+                  <i class="fas fa-th-large" aria-hidden="true"></i><span>Grid</span>
+                </button>
+                <button type="button" id="viewModeList" class="btn-view-mode" title="List view" aria-label="List view" aria-pressed="false">
+                  <i class="fas fa-bars" aria-hidden="true"></i><span>List</span>
+                </button>
+              </div>
+            </div>
+
+            <details class="queue-extra-filters">
+              <summary>More filters <span>App, links, blacklist, reputation</span></summary>
+              <div class="queue-extra-fields">
+              <label class="queue-field" for="appFilter"><span>App</span>
               <select id="appFilter" title="Filter by app">
                 <option value="all">All Apps</option>
-              </select>
+              </select></label>
 
+              <label class="queue-field" for="domainFilter"><span>Links / domains</span>
               <select id="domainFilter" title="Filter posts by links and grouped domains">
                 <option value="all">All Links / Domains</option>
                 <option value="has-links">🔗 Posts with Links</option>
                 <option value="no-links">📄 Posts without Links</option>
-              </select>
+              </select></label>
 
+              <label class="queue-field" for="blacklistFilter"><span>Blacklist status</span>
               <select id="blacklistFilter" title="Filter by on-chain blacklist status">
                 <option value="hide-blacklisted" selected>Hide Blacklisted</option>
                 <option value="all">Show All (Including Blacklisted)</option>
                 <option value="only-blacklisted">Blacklisted Only</option>
-              </select>
+              </select></label>
 
+              <label class="queue-field" for="reputationFilter"><span>Author reputation</span>
               <select id="reputationFilter" title="Filter by maximum reputation (hide authors above this score)">
                 <option value="all" selected>Reputation: All</option>
                 <option value="25">≤ 25 (New / Suspicious)</option>
@@ -296,50 +295,28 @@
                 <option value="55">≤ 55 (Medium)</option>
                 <option value="65">≤ 65 (Default)</option>
                 <option value="custom">Custom (≤ X)...</option>
-              </select>
+              </select></label>
+              </div>
 
               <button type="button" id="groupPostsByAuthor" class="btn-group-posts" aria-pressed="false">
                 <i class="fas fa-layer-group" aria-hidden="true"></i> Group by author
               </button>
-
-              <button type="button" id="btnHeaderBlacklistSync" class="btn-blacklist-pill" title="Sync and view on-chain blacklist (bridge.get_follow_list)">
-                <i class="fas fa-shield-virus"></i>
-                <span id="headerBlacklistCountBadge" class="badge-count-pill">0</span>
-              </button>
-
-              <div class="view-mode-toggle" id="viewModeToggleGroup">
-                <button type="button" id="viewModeGrid" class="btn-view-mode active" title="Grid view">
-                  <i class="fas fa-th-large"></i>
-                </button>
-                <button type="button" id="viewModeList" class="btn-view-mode" title="List view">
-                  <i class="fas fa-bars"></i>
-                </button>
-              </div>
-
-              <div class="pagination">
-                <button type="button" id="prevPage" class="btn-pagination" aria-label="Previous page" disabled>
-                  <i class="fas fa-chevron-left"></i>
-                </button>
-                <span id="pageInfo">Page 1</span>
-                <button type="button" id="nextPage" class="btn-pagination" aria-label="Next page" disabled>
-                  <i class="fas fa-chevron-right"></i>
-                </button>
-              </div>
-              <select id="postsPerPage">
-                <option value="10">10 per page</option>
-                <option value="25" selected>25 per page</option>
-                <option value="50">50 per page</option>
-                <option value="100">100 per page</option>
-              </select>
-            </div>
+            </details>
           </div>
 
-          <p id="postResultsSummary" class="post-results-summary" role="status"></p>
+          <div class="queue-results">
+            <p id="postResultsSummary" class="post-results-summary" role="status"></p>
+            <div class="pagination" role="group" aria-label="Post pages">
+              <button type="button" id="prevPage" class="btn-pagination" aria-label="Previous page" disabled>‹</button>
+              <span id="pageInfo">Page 1</span>
+              <button type="button" id="nextPage" class="btn-pagination" aria-label="Next page" disabled>›</button>
+            </div>
+          </div>
           <div class="posts-container" id="postsContainer">
             <!-- Posts will load here via JavaScript -->
           </div>
 
-          <div class="loading" id="loadingPosts">
+          <div class="loading" id="loadingPosts" role="status">
             <i class="fas fa-spinner fa-spin"></i> Loading posts...
           </div>
         </section>
@@ -1101,7 +1078,6 @@
     </div>
 
     <!-- Scripts -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@3.9.1/dist/chart.min.js"></script>
 
     <script type="module" src="src/app.js"></script>
   </body>

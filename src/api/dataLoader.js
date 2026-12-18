@@ -8,6 +8,7 @@ import { loadRankingByPosts, loadRankingByPayout, precalculateAuthorStats, updat
 import { updateSystemStatus } from '../ui/domHelpers.js';
 import { seedReputationCacheFromPosts } from './reputationService.js';
 import { refreshBlacklistRanking } from '../moderation/blacklistRanking.js';
+import { parseCacheRow } from '../utils/cacheRows.js';
 
 
 const BLACKLIST_FILE_PATH = './blacklist.json';
@@ -30,15 +31,11 @@ async function readCachedPosts(response) {
   function append(line) {
     lineNumber++;
     if (!line.trim()) return;
-    try {
-      posts.push(JSON.parse(line));
-    } catch {
-      try {
-        // Older cache files may contain invalid backslash escapes.
-        posts.push(JSON.parse(line.replace(/\\([^"\\\/bfnrtu])/g, "$1")));
-      } catch {
-        console.warn(`Skipped invalid cache entry on line ${lineNumber}`);
-      }
+    const post = parseCacheRow(line);
+    if (post && typeof post.author === "string") {
+      posts.push(post);
+    } else {
+      console.warn(`Skipped invalid cache entry on line ${lineNumber}`);
     }
   }
 
@@ -52,7 +49,7 @@ async function readCachedPosts(response) {
       lines.forEach(append);
     }
     if (pending) append(pending);
-    return posts.filter(post => post && typeof post.author === "string");
+    return posts;
   } finally {
     reader.releaseLock();
   }
@@ -146,6 +143,7 @@ export async function syncBlockchainFromNetwork(hours = 168) {
     }
 
     const result = await response.json();
+    if (!result.success) throw new Error(result.error || 'Unexpected response from the sync server.');
     showNotification(
       `Success! Downloaded ${result.count.toLocaleString('en-US')} Hive blockchain posts in ${(result.durationMs / 1000).toFixed(1)}s.`,
       "success"
@@ -156,12 +154,14 @@ export async function syncBlockchainFromNetwork(hours = 168) {
     loadRankingByPosts();
     loadRankingByPayout();
     updateFlaggedCount();
+    return result;
   } catch (error) {
     console.error("Blockchain sync error:", error);
     showNotification(
       `Sync failed: ${error.message}`,
       "error"
     );
+    throw error;
   } finally {
     if (syncBtn) {
       syncBtn.disabled = false;
@@ -188,6 +188,7 @@ export async function syncBlockchainRpcFromNetwork(limit = 20) {
     }
 
     const result = await response.json();
+    if (!result.success) throw new Error(result.error || 'Unexpected response from the sync server.');
     showNotification(
       `RPC sync complete! Downloaded ${result.newPostsCount} recent posts via ${result.node || 'Hive'}. Total cached: ${result.totalCount}.`,
       "success"

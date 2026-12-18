@@ -2,6 +2,7 @@ import express from 'express';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import { boundedInteger, CACHE_LIMITS, createCacheWritePolicy, resolveServerHost, securityHeaders, validateReputationUpdates } from './serverSecurity.js';
 import { syncHiveBlockchainData, syncHiveRpcData, syncStatus, loadReputationsBackup, saveReputationsBackup, syncMissingReputations } from './blockchainSync.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -9,33 +10,35 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = process.env.PORT || 3000;
-const HOST = '0.0.0.0';
+const HOST = resolveServerHost();
+const cacheWritesAllowed = createCacheWritePolicy({ bindHost: HOST, adminToken: process.env.HIVE_CACHE_ADMIN_TOKEN });
+const parseCacheWrite = express.json({ limit: '128kb' });
+app.disable('x-powered-by');
 
-// Apply security headers before API and static responses.
-app.use((req, res, next) => {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'DENY');
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
-  res.setHeader('Content-Security-Policy', [
-    "default-src 'self'",
-    "script-src 'self' https://cdn.jsdelivr.net",
-    "style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://fonts.googleapis.com",
-    "font-src 'self' https://cdnjs.cloudflare.com https://fonts.gstatic.com data:",
-    "img-src 'self' data: blob: https://wsrv.nl https://images.hive.blog",
-    "connect-src 'self' https://api.hive.blog https://api.openhive.network https://api.deathwing.me https://hive-api.arcange.eu https://rpc.mahdiyari.info",
-    "base-uri 'self'",
-    "form-action 'self'",
-    "frame-ancestors 'none'",
-  ].join('; '));
+app.use((_req, res, next) => {
+  res.set(securityHeaders);
   next();
 });
 
-app.use(express.json({ limit: '1mb' }));
+function requireCacheWrite(req, res, next) {
+  if (!cacheWritesAllowed(req)) {
+    return res.status(403).json({ success: false, error: 'Cache writes require a trusted local session or the server admin token.' });
+  }
+  next();
+}
 
-// Health check endpoint
+function postOnly(_req, res) {
+  return res.set('Allow', 'POST').status(405).json({ success: false, error: 'Use POST for this operation.' });
+}
+
+function upstreamFailure(res, label, error) {
+  console.error(`[${label}]`, error);
+  return res.status(502).json({ success: false, error: 'Could not complete the cache operation. Check the server logs.' });
+}
+
+// Per-request capability; don't let a cache reuse a local response remotely.
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok' });
+  res.set('Cache-Control', 'no-store').json({ status: 'ok', cacheWritesAllowed: cacheWritesAllowed(req) });
 });
 
 // API endpoint to get current sync status
@@ -53,46 +56,48 @@ app.get('/api/blockchain-status', (req, res) => {
 
   res.json({
     status: 'ok',
-    sync: syncStatus,
+    sync: {
+      isSyncing: syncStatus.isSyncing,
+      lastSyncTime: syncStatus.lastSyncTime,
+      lastPostCount: syncStatus.lastPostCount,
+      lastDurationMs: syncStatus.lastDurationMs,
+      lastError: syncStatus.lastError ? 'The last synchronization failed.' : null,
+    },
     file: fileStats,
   });
 });
 
-// API endpoint to trigger live blockchain sync from Hive (hafsql)
-app.all(['/api/sync-blockchain', '/api/sync'], async (req, res) => {
-  const hours = Number(req.query.hours ?? req.body?.hours ?? 168);
-  const rawLimit = req.query.limit ?? req.body?.limit;
-  const limit = rawLimit == null ? null : Number(rawLimit);
-  if (!Number.isSafeInteger(hours) || hours < 1 ||
-      (limit !== null && (!Number.isSafeInteger(limit) || limit < 1))) {
-    return res.status(400).json({ success: false, error: 'Hours and limit must be positive integers' });
+// State-changing actions are POST only, authenticated before reading a JSON body.
+const hafsqlSyncPaths = ['/api/sync-blockchain', '/api/sync'];
+app.post(hafsqlSyncPaths, requireCacheWrite, parseCacheWrite, async (req, res) => {
+  const hours = boundedInteger(req.query.hours ?? req.body?.hours ?? 168, CACHE_LIMITS.hafsqlHours);
+  const limit = boundedInteger(req.query.limit ?? req.body?.limit ?? CACHE_LIMITS.hafsqlPosts, CACHE_LIMITS.hafsqlPosts);
+  if (hours === null || limit === null) {
+    return res.status(400).json({ success: false, error: `Use 1-${CACHE_LIMITS.hafsqlHours} hours and a limit of 1-${CACHE_LIMITS.hafsqlPosts} posts.` });
   }
 
   try {
-    const result = await syncHiveBlockchainData({ hours, limit });
-    res.json(result);
+    return res.json(await syncHiveBlockchainData({ hours, limit }));
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to sync with the Hive blockchain via HAFSQL',
-    });
+    return upstreamFailure(res, 'HAFSQL-SYNC', error);
   }
 });
+app.all(hafsqlSyncPaths, postOnly);
 
-// API endpoint to trigger live blockchain sync from Hive via RPC (Sem HAFSQL)
-app.all(['/api/sync-rpc', '/api/sync-blockchain-rpc'], async (req, res) => {
-  const limit = parseInt(req.query.limit || req.body?.limit || '20', 10);
+const rpcSyncPaths = ['/api/sync-rpc', '/api/sync-blockchain-rpc'];
+app.post(rpcSyncPaths, requireCacheWrite, parseCacheWrite, async (req, res) => {
+  const limit = boundedInteger(req.query.limit ?? req.body?.limit ?? 20, CACHE_LIMITS.rpcPosts);
+  if (limit === null) {
+    return res.status(400).json({ success: false, error: `Use a limit of 1-${CACHE_LIMITS.rpcPosts} posts.` });
+  }
 
   try {
-    const result = await syncHiveRpcData({ limit });
-    res.json(result);
+    return res.json(await syncHiveRpcData({ limit }));
   } catch (error) {
-    res.status(500).json({
-      success: false,
-      error: error.message || 'Failed to sync with the Hive blockchain via RPC nodes',
-    });
+    return upstreamFailure(res, 'RPC-SYNC', error);
   }
 });
+app.all(rpcSyncPaths, postOnly);
 
 // Explicit route for data.json with correct mime type
 app.get('/data.json', (req, res) => {
@@ -123,25 +128,56 @@ app.get(['/reputations.json', '/api/reputations'], (req, res) => {
   res.json(data);
 });
 
-// Endpoint to push newly resolved reputations to disk backup
-app.post('/api/reputations', (req, res) => {
+// Only trusted operators can merge reputations into the server's shared cache.
+app.post('/api/reputations', requireCacheWrite, parseCacheWrite, (req, res) => {
   const newReps = req.body?.reputations;
-  if (!newReps || typeof newReps !== 'object') {
-    return res.status(400).json({ success: false, error: 'The "reputations" object is required' });
+  if (!validateReputationUpdates(newReps)) {
+    return res.status(400).json({ success: false, error: 'Provide a bounded object with Hive account names and integer reputation scores.' });
   }
-  const updated = saveReputationsBackup(newReps);
-  res.json({ success: true, count: updated.count, lastUpdated: updated.lastUpdated });
-});
-
-// Endpoint to trigger missing reputations resolution on server
-app.post('/api/sync-reputations', async (req, res) => {
-  const limit = parseInt(req.body?.limit || req.query?.limit || '100', 10);
   try {
-    const result = await syncMissingReputations({ limit });
-    res.json(result);
-  } catch (err) {
-    res.status(500).json({ success: false, error: err.message });
+    const updated = saveReputationsBackup(newReps);
+    return res.json({ success: true, count: updated.count, lastUpdated: updated.lastUpdated });
+  } catch (error) {
+    return upstreamFailure(res, 'REPUTATION-BACKUP', error);
   }
+});
+app.all('/api/reputations', (_req, res) => res.set('Allow', 'GET, HEAD, POST').status(405).json({ success: false, error: 'Use GET or POST for this route.' }));
+
+// Share one in-flight reputation refresh between manual requests and the scheduler.
+let pendingReputationSync;
+function syncReputationsOnce({ limit }) {
+  if (!pendingReputationSync) {
+    pendingReputationSync = syncMissingReputations({ limit }).finally(() => {
+      pendingReputationSync = undefined;
+    });
+  }
+  return pendingReputationSync;
+}
+
+app.post('/api/sync-reputations', requireCacheWrite, parseCacheWrite, async (req, res) => {
+  const limit = boundedInteger(req.body?.limit ?? req.query.limit ?? 100, CACHE_LIMITS.reputationSync);
+  if (limit === null) {
+    return res.status(400).json({ success: false, error: `Use a limit of 1-${CACHE_LIMITS.reputationSync} accounts.` });
+  }
+  try {
+    return res.json(await syncReputationsOnce({ limit }));
+  } catch (error) {
+    return upstreamFailure(res, 'REPUTATION-SYNC', error);
+  }
+});
+app.all('/api/sync-reputations', postOnly);
+app.use('/api', (_req, res) => res.status(404).json({ success: false, error: 'Unknown API endpoint.' }));
+
+// Keep parser errors JSON and avoid reflecting the rejected request or stack.
+app.use((err, _req, res, next) => {
+  if (res.headersSent) return next(err);
+  const status = [400, 413, 415].includes(err.status) ? err.status : 500;
+  if (status === 500) console.error('[CACHE-API]', err);
+  return res.status(status).json({
+    success: false, error: status === 413 ? 'Request body is too large.'
+      : status === 415 ? 'Unsupported request body type.'
+        : status === 400 ? 'Invalid JSON request.' : 'Unexpected server error.',
+  });
 });
 
 // Serve only the optimized Vite build. Source files and project data stay private.
@@ -160,11 +196,13 @@ if (fs.existsSync(distPath)) {
 app.listen(PORT, HOST, () => {
   console.log(`Hive Moderation Dashboard server running on http://${HOST}:${PORT}`);
 
+  if (process.env.HIVE_CACHE_AUTO_SYNC === 'false') return;
+
   // Auto-enrich reputations backup on startup (non-blocking)
   setTimeout(async () => {
     try {
       console.log('[AUTO-REP] Initializing background reputation sync for missing authors...');
-      const res = await syncMissingReputations({ limit: 150 });
+      const res = await syncReputationsOnce({ limit: 150 });
       console.log(`[AUTO-REP] Resolved ${res.newlyFetched || 0} reputations, total cached: ${res.totalCached || 0}`);
     } catch (e) {
       console.warn('[AUTO-REP] Non-critical reputation prefetch notice:', e.message);
@@ -176,7 +214,7 @@ app.listen(PORT, HOST, () => {
     try {
       console.log('[AUTO-SYNC] Running periodic sync from Hive blockchain...');
       await syncHiveBlockchainData();
-      await syncMissingReputations({ limit: 100 });
+      await syncReputationsOnce({ limit: 100 });
     } catch (err) {
       console.error('[AUTO-SYNC] Periodic sync error:', err.message);
     }

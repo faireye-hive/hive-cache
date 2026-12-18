@@ -178,6 +178,8 @@ export function refreshPostsDisplay() {
   if (gridBtn && listBtn) {
     gridBtn.classList.toggle("active", currentViewMode === "grid");
     listBtn.classList.toggle("active", currentViewMode === "list");
+    gridBtn.setAttribute("aria-pressed", String(currentViewMode === "grid"));
+    listBtn.setAttribute("aria-pressed", String(currentViewMode === "list"));
   }
 
   const entries = groupByAuthor ? [...byAuthor.values()] : postsToShow;
@@ -492,38 +494,17 @@ export function updateFlaggedCount() {
   document.getElementById("flaggedCount").textContent = count;
 }
 
-// Mova updateSystemStatus para cá
+let countedPosts;
+let cachedAuthorCount = 0;
+
 export function updateSystemStatus() {
   updateFlaggedCount();
-
-  const onlineUsers = Math.floor(Math.random() * 10) + 1;
-  document.getElementById("onlineUsers").textContent = onlineUsers;
-}
-
-// Mova loadChartJS para cá
-export function loadChartJS() {
-  return new Promise((resolve) => {
-    if (typeof Chart !== "undefined") {
-      resolve();
-      return;
-    }
-
-    const script = document.createElement("script");
-    script.src =
-      "https://cdnjs.cloudflare.com/ajax/libs/Chart.js/3.9.1/chart.min.js";
-    script.integrity =
-      "sha512-ElRFoEQdI5Ht6kZvyzXhYG9NqjtkmlkfYk0wr6wHxU9JEHakS7UJZNeml5ALk+8IKlU6jDgMabC3vkumRokgJA==";
-    script.crossOrigin = "anonymous";
-    script.referrerPolicy = "no-referrer";
-
-    script.onload = () => resolve();
-    script.onerror = () => {
-      console.warn("Chart.js could not be loaded; charts are disabled.");
-      resolve();
-    };
-
-    document.head.appendChild(script);
-  });
+  if (countedPosts !== allPosts) {
+    countedPosts = allPosts;
+    cachedAuthorCount = new Set(allPosts.map(post => post.author).filter(Boolean)).size;
+  }
+  const count = document.getElementById('onlineUsers');
+  if (count) count.textContent = cachedAuthorCount.toLocaleString();
 }
 
 // Seleciona um app específico e filtra a listagem
@@ -543,8 +524,8 @@ export function selectAppFilter(appName) {
   }
 
   // Navega para a aba de posts se estiver em outra
-  const postsNavBtn = document.querySelector('.nav-item[data-section="posts-section"]');
-  if (postsNavBtn && !postsNavBtn.classList.contains("active")) {
+  const postsNavBtn = document.querySelector('.nav-menu [data-section="posts"]');
+  if (postsNavBtn && !document.getElementById("posts-section")?.classList.contains("active")) {
     postsNavBtn.click();
   }
 

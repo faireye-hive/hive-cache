@@ -1,6 +1,10 @@
 // src/app.js
 
-import { loadChartJS, updatePostsDisplay, updateSystemStatus, refreshPostsDisplay, selectAppFilter, updateAppFilterDropdown, updateDomainFilterDropdown, selectDomainFilter, initRecentPostsControls } from './ui/domHelpers.js';
+import '@fortawesome/fontawesome-free/css/fontawesome.min.css';
+import '@fortawesome/fontawesome-free/css/solid.min.css';
+import '@fortawesome/fontawesome-free/css/regular.min.css';
+
+import { updatePostsDisplay, updateSystemStatus, refreshPostsDisplay, selectAppFilter, updateAppFilterDropdown, updateDomainFilterDropdown, selectDomainFilter, initRecentPostsControls } from './ui/domHelpers.js';
 import { loadSettings, applySettings, saveSettings } from './core/settings.js';
 import { initLoginSystem } from './core/auth.js';
 import { initNavigation } from './core/navigation.js';
@@ -8,6 +12,7 @@ import { initModalListeners, openMutedUsersManager, closeModal } from './ui/moda
 import { initOnchainBlacklistModal, openOnchainBlacklistModal } from './ui/onchainBlacklistModal.js';
 import { initDownvoteModal, openDownvoteModal } from './ui/downvoteModal.js';
 import { loadInitialData, loadPosts, showCacheStats, clearCache, syncBlockchainFromNetwork } from './api/dataLoader.js';
+import { initServerCacheAccess } from './api/cacheAccess.js';
 import { loadReputationsBackupFile } from './api/reputationService.js';
 import { searchPosts, applyFilter, performAdvancedSearch } from './moderation/filtering.js';
 import { initAccountInvestigation } from './ui/accountInvestigation.js';
@@ -41,7 +46,7 @@ window.openHybridSyncModal = openHybridSyncModal;
 function initEventListeners() {
   const syncBtn = document.getElementById("syncBlockchainBtn");
   if (syncBtn) {
-    syncBtn.addEventListener("click", () => syncBlockchainFromNetwork());
+    syncBtn.addEventListener("click", () => { void syncBlockchainFromNetwork().catch(() => {}); });
   }
   document.getElementById("refreshBtn").addEventListener("click", loadPosts);
   document
@@ -90,8 +95,6 @@ function initEventListeners() {
 
 // Inicialização Principal
 document.addEventListener("DOMContentLoaded", async function () {
-  await loadChartJS();
-
   loadSettings();
   applySettings();
   initPostTypeFilter()
@@ -102,6 +105,7 @@ document.addEventListener("DOMContentLoaded", async function () {
   initOnchainBlacklistModal();
   initDownvoteModal();
   initHybridSyncModal();
+  void initServerCacheAccess();
   initRecentPostsControls();
   initBlacklistRanking();
   initAccountInvestigation();

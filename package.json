@@ -6,13 +6,16 @@
   "scripts": {
     "dev": "concurrently -k -n API,WEB -c cyan,green \"npm:dev:api\" \"npm:dev:web\"",
     "dev:api": "node server.js",
-    "dev:web": "vite --host 0.0.0.0",
+    "dev:web": "vite",
     "start": "node server.js",
     "build": "vite build",
     "postinstall": "node --input-type=module -e \"if (process.env.RENDER === 'true') await (await import('vite')).build()\"",
-    "lint": "node --check server.js && node -e \"console.log('Lint passed')\""
+    "lint": "node --check server.js && node --check blockchainSync.js && node --check vite.config.js",
+    "test": "node --test"
   },
   "dependencies": {
+    "@fortawesome/fontawesome-free": "6.7.2",
+    "chart.js": "4.6.3",
     "express": "^4.21.2",
     "pg": "^8.23.0"
   },
