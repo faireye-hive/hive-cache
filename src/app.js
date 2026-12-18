@@ -14,7 +14,6 @@ import { initModalListeners, openMutedUsersManager, closeModal } from './ui/moda
 import { initOnchainBlacklistModal, openOnchainBlacklistModal } from './ui/onchainBlacklistModal.js';
 import { initDownvoteModal, openDownvoteModal } from './ui/downvoteModal.js';
 import { loadInitialData, loadPosts, showCacheStats, clearCache, syncBlockchainFromNetwork } from './api/dataLoader.js';
-import { initServerCacheAccess } from './api/cacheAccess.js';
 import { loadReputationsBackupFile } from './api/reputationService.js';
 import { searchPosts, applyFilter, initAdvancedSearch, initFlaggedQueue } from './moderation/filtering.js';
 import { initAccountInvestigation } from './ui/accountInvestigation.js';
@@ -95,7 +94,6 @@ document.addEventListener("DOMContentLoaded", async function () {
   initOnchainBlacklistModal();
   initDownvoteModal();
   initHybridSyncModal();
-  void initServerCacheAccess();
   initRecentPostsControls();
   initAdvancedSearch();
   initFlaggedQueue();

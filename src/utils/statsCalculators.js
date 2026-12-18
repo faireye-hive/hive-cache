@@ -5,6 +5,7 @@ import { formatDate, parseHiveDate, extractPostApp, normalizeAppName, renderPubl
 import { viewAuthorPosts, moderateAuthor } from '../ui/modals.js'; // Importar funções de ação
 import { accountLinkHtml } from '../ui/accountInvestigation.js';
 import { fetchHafStats, HAF_STATS_PATHS } from '../api/hafStatsService.js';
+import { getVisiblePostSnapshot } from '../api/dataLoader.js';
 
 
 const chartInstances = {};
@@ -642,24 +643,11 @@ function updateNetworkStatus() {
   setText('hafStatsUpdatedAt', updated ? ' · Last successful response ' + new Date(updated).toLocaleTimeString() : '');
 }
 
-let cacheStatusRequest = 0;
-async function loadCacheStatus() {
-  const request = ++cacheStatusRequest;
-  try {
-    const response = await fetch('/api/blockchain-status', { cache: 'no-store', signal: AbortSignal.timeout(5000) });
-    if (!response.ok) throw new Error('Cache status unavailable');
-    const { sync, file } = await response.json();
-    if (request !== cacheStatusRequest) return;
-    const updated = sync?.lastSyncTime ?? file?.modifiedAt;
-    setText('cacheLastUpdate', updated ? formatDate(updated) : '—');
-    setText('cacheUpdateTime', sync?.lastSyncTime ? formatStat(sync.lastDurationMs / 1000, 1, ' s') : '—');
-    setText('cacheStatus', sync?.isSyncing ? 'Syncing…' : sync?.lastError ? 'Last sync failed' : file ? 'Available' : 'Empty');
-  } catch {
-    if (request !== cacheStatusRequest) return;
-    setText('cacheLastUpdate', '—');
-    setText('cacheUpdateTime', '—');
-    setText('cacheStatus', 'Unavailable');
-  }
+function loadCacheStatus() {
+  const snapshot = getVisiblePostSnapshot();
+  setText('cacheLastUpdate', snapshot ? formatDate(new Date(snapshot.savedAt).toISOString()) : '—');
+  setText('cacheUpdateTime', snapshot ? formatDate(new Date(snapshot.expiresAt).toISOString()) : '—');
+  setText('cacheStatus', snapshot ? 'Temporary browser cache' : 'Bundled snapshot');
 }
 
 export function updateStatsSummary() {

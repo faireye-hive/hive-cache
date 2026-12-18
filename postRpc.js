@@ -72,3 +72,57 @@ export async function fetchRecentHivePosts(nodes, wanted, signal = AbortSignal.t
   }
   return best;
 }
+
+export function normalizeRpcPost(p) {
+  let meta = {};
+  try {
+    const parsed = typeof p.json_metadata === 'string' ? JSON.parse(p.json_metadata) : p.json_metadata;
+    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) meta = parsed;
+  } catch (e) {
+    meta = {};
+  }
+
+  const pendingVal = p.pending_payout_value ?? (typeof p.payout === 'number' ? `${p.payout.toFixed(3)} HBD` : '0.000 HBD');
+
+  let parsedRep = null;
+  if (typeof p.author_reputation === 'number' && !isNaN(p.author_reputation)) {
+    parsedRep = Math.round(p.author_reputation);
+  } else if (p.author_reputation) {
+    const floatRep = parseFloat(p.author_reputation);
+    if (!isNaN(floatRep)) parsedRep = Math.round(floatRep);
+  }
+
+  return {
+    id: p.post_id || p.id,
+    title: p.title || '',
+    body: p.body || '',
+    author: p.author,
+    author_reputation: parsedRep,
+    permlink: p.permlink,
+    parent_author: p.parent_author || '',
+    parent_permlink: p.parent_permlink || '',
+    created: p.created,
+    last_edited: p.updated || p.last_edited || p.created,
+    cashout_time: p.cashout_time || '',
+    remaining_till_cashout: '7 days',
+    tags: Array.isArray(meta.tags) ? meta.tags : (p.category ? [p.category] : []),
+    category: p.category || (Array.isArray(meta.tags) ? meta.tags[0] : ''),
+    json_metadata: typeof p.json_metadata === 'object' ? JSON.stringify(p.json_metadata) : (p.json_metadata || '{}'),
+    root_author: p.root_author || p.author,
+    root_permlink: p.root_permlink || p.permlink,
+    pending_payout_value: pendingVal,
+    author_rewards: p.author_rewards || '0.000 HBD',
+    total_payout_value: p.total_payout_value || '0.000 HBD',
+    curator_payout_value: p.curator_payout_value || '0.000 HBD',
+    beneficiary_payout_value: '0.000 HBD',
+    total_rshares: p.net_rshares || 0,
+    net_rshares: p.net_rshares || 0,
+    total_vote_weight: 0,
+    beneficiaries: p.beneficiaries || [],
+    max_accepted_payout: p.max_accepted_payout || '1000000.000 HBD',
+    percent_hbd: p.percent_hbd ?? 10000,
+    allow_votes: p.allow_votes ?? true,
+    allow_curation_rewards: p.allow_curation_rewards ?? true,
+    deleted: false,
+  };
+}

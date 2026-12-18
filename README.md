@@ -12,9 +12,9 @@ The Statistics view combines local moderation/cache indicators with read-only ne
   You can review an item even after it ages out of the server's cache.
 - **Account Investigation:** open an author's name to see public Hive evidence.
   Independent sources can load or be retried separately.
-- **Cache tools:** server synchronization and browser reputation lookups are
+- **Cache tools:** temporary post refresh and browser reputation lookups are
   separate actions. **Reset local workspace** asks before clearing your local
-  flags, hidden users and moderation settings. It does not clear the server cache.
+  flags, hidden users and moderation settings. It does not clear the bundled snapshot.
 - Hive writes such as downvotes and blacklist broadcasts still require an
   explicit review and approval in Hive Keychain, not a dashboard click alone.
 
@@ -47,31 +47,27 @@ npm run build
 npm start
 ```
 
-Express serves the built dashboard and its API/cache files. Set `PORT` or
-`HIVE_CACHE_HOST` in the service environment to change the listener. Render
-uses a public listener by default when `RENDER=true`. Use
-`HIVE_CACHE_AUTO_SYNC=false` for an offline smoke test with the bundled cache.
+Express serves the dashboard and the optional HAFSQL read API. Set `PORT`
+or `HIVE_CACHE_HOST` to change the listener. On Render, the service binds to
+the public interface when `RENDER=true`.
 
-- Public visitors can read and filter the cache. Remote writes to the shared
-  server cache are disabled unless an operator authenticates separately.
-- On a directly connected loopback dashboard, same-origin cache sync is
-  available without publishing a secret. Do not use a public development proxy
-  to expose that interface.
-- Set `HIVE_CACHE_ADMIN_TOKEN` only in the server environment if remote operator
-  writes are needed. A random 32-byte value (for example, from
-  `openssl rand -hex 32`) is suitable. Send it as an Authorization Bearer
-  token from a trusted operator client over HTTPS; never add it to browser
-  storage, Vite environment variables, or this repository.
-- Hive Keychain is used for Hive actions. It does not give a browser permission
-  to write the server's shared cache.
+- **Hive RPC:** the browser calls public read-only Hive methods directly. The
+  RPC protocol uses HTTP POST for these queries; it does not sign or broadcast
+  any operation. This mode does not need Express.
+- **HAFSQL:** the browser calls `GET /api/hafsql/posts` on Express. Express
+  runs a fixed, bounded PostgreSQL SELECT and returns the rows. Connection
+  details live only on the server. Static-only hosting such as GitHub Pages
+  cannot run this API; use the built dashboard served by Express for HAFSQL.
+- Neither path requires Keychain or an admin token. Neither writes
+  `data.json`, `reputations.json`, or anything to Hive. There is no scheduled
+  server sync. The old write routes are retired.
 
-## Cache retention
+## Temporary browser cache
 
-A successful RPC sync merges recent posts with existing ones and retains a
-rolling 168-hour window. Posts outside that window are discarded at sync time,
-not at startup; a failed fetch or write leaves the existing file untouched.
-HAFSQL refreshes the selected recent window (at most seven days). The bundled
-snapshot is a starting point, not a live backup.
-
-A static-only host does not run the Express API. Use an Express deployment for
-server-side cache synchronization.
+Post refreshes merge by author and permlink, keeping existing local moderation
+IDs and the last seven days of posts. A successful refresh writes one snapshot
+to IndexedDB in the current browser; it expires after **one hour**. On expiry
+the dashboard falls back to the read-only bundled snapshot. The local snapshot
+is used across reloads, and a failed fetch or database transaction preserves
+the previous valid snapshot. HAFSQL responses and browser snapshots are bounded
+in size; the interface identifies partial results.
