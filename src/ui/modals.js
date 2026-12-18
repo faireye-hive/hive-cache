@@ -57,11 +57,9 @@ export function showPostDetail(post) {
   const body = document.getElementById("postDetailBody");
 
   // ... corpo da função showPostDetail ...
-  title.textContent = escapeHTML(post.title) || "Post Details";
+  title.textContent = String(post.title ?? "") || "Post Details";
 
   const formattedContent = (escapeHTML(post.body) || "No content")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
     .replace(/\n/g, "<br>");
 
   const authorRepHtml = renderAuthorReputationHtml(post.author, post.author_reputation);
@@ -138,7 +136,7 @@ export function showPostDetail(post) {
         </div>
         
         <div class="post-detail-actions">
-            <button class="btn-primary toggle-flag-btn" data-id="${post.id}">
+            <button class="btn-primary toggle-flag-btn" data-id="${escapeHTML(post.id)}">
                 ${flaggedPosts[post.id] ? "Remove Flag" : "Flag Post"}
             </button>
             <button class="btn-action downvote-detail-btn" style="background-color: #ef4444; color: white;">
@@ -147,10 +145,10 @@ export function showPostDetail(post) {
             <button class="btn-action blacklist-onchain-detail-btn" style="background-color: #8b5cf6; color: white;">
                 <i class="fas fa-shield-virus"></i> Blacklist On-Chain
             </button>
-            <button class="btn-action view-author-btn" data-author="${post.author}">
+            <button class="btn-action view-author-btn" data-author="${escapeHTML(post.author)}">
                 View Author Posts
             </button>
-            <button class="btn-danger delete-post-btn" data-id="${post.id}">
+            <button class="btn-danger delete-post-btn" data-id="${escapeHTML(post.id)}">
                 Mark as Deleted
             </button>
         </div>

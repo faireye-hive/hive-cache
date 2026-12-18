@@ -215,6 +215,8 @@ function bindModalActions() {
         btnSyncRpc.disabled = true;
         btnSyncRpc.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Syncing via RPC...';
         await syncBlockchainRpcFromNetwork(20);
+      } catch {
+        // The data loader already shows the failure to the operator.
       } finally {
         btnSyncRpc.disabled = false;
         btnSyncRpc.innerHTML = orig;
@@ -231,6 +233,8 @@ function bindModalActions() {
         btnSyncHafsql.disabled = true;
         btnSyncHafsql.innerHTML = '<i class="fas fa-spinner fa-spin"></i> Downloading from HAFSQL...';
         await syncBlockchainFromNetwork();
+      } catch {
+        // The data loader already shows the failure to the operator.
       } finally {
         btnSyncHafsql.disabled = false;
         btnSyncHafsql.innerHTML = orig;

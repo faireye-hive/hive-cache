@@ -8,6 +8,17 @@ import { fetchHafStats, HAF_STATS_PATHS } from '../api/hafStatsService.js';
 
 
 const chartInstances = {};
+const chartRenderVersion = new Map();
+let chartLibrary;
+
+function loadChartLibrary() {
+  chartLibrary ??= import('chart.js/auto').then(({ default: Chart }) => Chart).catch(error => {
+    chartLibrary = undefined;
+    console.warn('Local chart module could not be loaded:', error.message);
+    return null;
+  });
+  return chartLibrary;
+}
 export let authorStatsMap = new Map();
 
 // Mova loadRankingByPosts para cá
@@ -310,17 +321,38 @@ function setText(id, value) {
 function renderChart(canvasId, hasData, config, messageText = '') {
   const canvas = document.getElementById(canvasId);
   const message = document.getElementById(canvasId + 'Status');
+  const version = Symbol();
+  chartRenderVersion.set(canvasId, version);
   chartInstances[canvasId]?.destroy();
   delete chartInstances[canvasId];
 
-  const canRender = hasData && typeof Chart !== 'undefined';
-  canvas.parentElement.classList.toggle('hidden', !canRender);
-  message.textContent = hasData && !canRender
-    ? 'Chart could not be loaded.'
-    : messageText || (canRender ? '' : 'No data available for this period.');
-  message.classList.toggle('hidden', !message.textContent);
-  message.classList.toggle('chart-empty', !canRender);
-  if (canRender) chartInstances[canvasId] = new Chart(canvas, config);
+  function present(text, showChart) {
+    canvas.parentElement.classList.toggle('hidden', !showChart);
+    message.textContent = text;
+    message.classList.toggle('hidden', !text);
+    message.classList.toggle('chart-empty', !showChart);
+  }
+
+  if (!hasData) {
+    present(messageText || 'No data available for this period.', false);
+    return;
+  }
+
+  present(messageText || 'Loading chart…', false);
+  void loadChartLibrary().then(Chart => {
+    if (chartRenderVersion.get(canvasId) !== version) return;
+    if (!Chart) {
+      present('Chart could not be loaded.', false);
+      return;
+    }
+    present(messageText, true);
+    try {
+      chartInstances[canvasId] = new Chart(canvas, config);
+    } catch (error) {
+      console.warn('Could not render chart:', error.message);
+      present('Chart could not be displayed.', false);
+    }
+  });
 }
 
 function lineOptions(percent = false) {

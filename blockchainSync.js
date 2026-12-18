@@ -1,8 +1,10 @@
 import pg from 'pg';
 import fs from 'fs';
 import path from 'path';
-import { pipeline } from 'node:stream/promises';
 import { fileURLToPath } from 'url';
+import { loadPostCache, mergeRecentPostCache, replacePostCache } from './postCacheStore.js';
+import { fetchRecentHivePosts } from './postRpc.js';
+import { parseCacheRow } from './src/utils/cacheRows.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -91,7 +93,6 @@ export async function syncHiveBlockchainData({ hours = 168, limit = null } = {})
   syncStatus.lastError = null;
   const startTime = Date.now();
   const dataPath = path.join(__dirname, 'data.json');
-  const tempPath = path.join(__dirname, 'data.json.tmp');
   let client;
   let rowCount = 0;
 
@@ -99,15 +100,14 @@ export async function syncHiveBlockchainData({ hours = 168, limit = null } = {})
     client = await getPool().connect();
     console.log(`[HAFSQL] Starting sync from Hive blockchain for last ${hours} hours...`);
 
-    async function* ndjsonRows() {
+    async function* countedRows() {
       for await (const row of readHafsqlPosts(client, startTime, hours, limit)) {
         rowCount++;
-        yield JSON.stringify(row) + '\n';
+        yield row;
       }
     }
 
-    await pipeline(ndjsonRows(), fs.createWriteStream(tempPath));
-    await fs.promises.rename(tempPath, dataPath);
+    await replacePostCache(dataPath, countedRows());
 
     const duration = Date.now() - startTime;
     syncStatus.lastSyncTime = new Date().toISOString();
@@ -125,11 +125,6 @@ export async function syncHiveBlockchainData({ hours = 168, limit = null } = {})
   } catch (error) {
     console.error('[HAFSQL] Error during blockchain sync:', error);
     syncStatus.lastError = error.message;
-    if (client) {
-      await fs.promises.rm(tempPath, { force: true }).catch(cleanupError => {
-        console.warn('[HAFSQL] Could not remove incomplete cache:', cleanupError.message);
-      });
-    }
     throw error;
   } finally {
     client?.release();
@@ -164,112 +159,7 @@ export async function syncHiveRpcData({ limit = 20 } = {}) {
     const totalWanted = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 60);
     console.log(`[HIVE-RPC] Sincronizando até ${totalWanted} posts via RPC direto (lotes seguros de máx 20 por requisição)...`);
 
-    let rawPosts = [];
-    let usedNode = '';
-
-    for (const node of HIVE_RPC_NODES) {
-      try {
-        const collected = [];
-        let startAuthor = undefined;
-        let startPermlink = undefined;
-        let consecutiveEmpty = 0;
-
-        while (collected.length < totalWanted && consecutiveEmpty < 2) {
-          const batchSize = Math.min(20, (totalWanted - collected.length) + (startAuthor ? 1 : 0));
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 6000);
-
-          const params = {
-            sort: 'created',
-            limit: batchSize,
-            observer: 'hive.blog',
-          };
-          if (startAuthor && startPermlink) {
-            params.start_author = startAuthor;
-            params.start_permlink = startPermlink;
-          }
-
-          const response = await fetch(node, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({
-              jsonrpc: '2.0',
-              method: 'bridge.get_ranked_posts',
-              params: params,
-              id: 1,
-            }),
-          });
-          clearTimeout(timeoutId);
-
-          if (!response.ok) break;
-
-          const json = await response.json();
-          if (json?.error) {
-            console.warn(`[HIVE-RPC] Nó ${node} retornou erro:`, json.error.message);
-            break;
-          }
-
-          if (Array.isArray(json?.result) && json.result.length > 0) {
-            const sliceIdx = (startAuthor && startPermlink) ? 1 : 0;
-            const newItems = json.result.slice(sliceIdx);
-            if (newItems.length === 0) {
-              consecutiveEmpty++;
-              break;
-            }
-            collected.push(...newItems);
-            const lastItem = json.result[json.result.length - 1];
-            startAuthor = lastItem.author;
-            startPermlink = lastItem.permlink;
-          } else {
-            consecutiveEmpty++;
-            break;
-          }
-        }
-
-        if (collected.length > 0) {
-          rawPosts = collected;
-          usedNode = node;
-          break;
-        }
-      } catch (err) {
-        console.warn(`[HIVE-RPC] Falha ao consultar nó ${node}:`, err.message);
-      }
-    }
-
-    // Se bridge falhar em todos, tenta condenser_api.get_discussions_by_created (com limite <= 20)
-    if (rawPosts.length === 0) {
-      for (const node of HIVE_RPC_NODES) {
-        try {
-          const controller = new AbortController();
-          const timeoutId = setTimeout(() => controller.abort(), 6000);
-
-          const response = await fetch(node, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({
-              jsonrpc: '2.0',
-              method: 'condenser_api.get_discussions_by_created',
-              params: [{ limit: Math.min(20, totalWanted), tag: '' }],
-              id: 2,
-            }),
-          });
-          clearTimeout(timeoutId);
-
-          if (response.ok) {
-            const json = await response.json();
-            if (Array.isArray(json?.result) && json.result.length > 0) {
-              rawPosts = json.result;
-              usedNode = node;
-              break;
-            }
-          }
-        } catch (err) {
-          // próximo nó
-        }
-      }
-    }
+    const { posts: rawPosts, node: usedNode } = await fetchRecentHivePosts(HIVE_RPC_NODES, totalWanted);
 
     if (rawPosts.length === 0) {
       throw new Error('Não foi possível obter dados dos nós RPC da Hive.');
@@ -279,7 +169,8 @@ export async function syncHiveRpcData({ limit = 20 } = {}) {
     const normalizedNewPosts = rawPosts.map((p) => {
       let meta = {};
       try {
-        meta = typeof p.json_metadata === 'string' ? JSON.parse(p.json_metadata) : (p.json_metadata || {});
+        const parsed = typeof p.json_metadata === 'string' ? JSON.parse(p.json_metadata) : p.json_metadata;
+        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) meta = parsed;
       } catch (e) {
         meta = {};
       }
@@ -295,7 +186,7 @@ export async function syncHiveRpcData({ limit = 20 } = {}) {
       }
 
       return {
-        id: p.post_id || p.id || Math.floor(Math.random() * 100000000),
+        id: p.post_id || p.id,
         title: p.title || '',
         body: p.body || '',
         author: p.author,
@@ -330,64 +221,28 @@ export async function syncHiveRpcData({ limit = 20 } = {}) {
     });
 
     const dataPath = path.join(__dirname, 'data.json');
-    const tempPath = path.join(__dirname, 'data.json.tmp');
-
-    // Lê posts existentes para mesclar (sem duplicatas)
-    let existingMap = new Map();
-    if (fs.existsSync(dataPath)) {
-      try {
-        const fileContent = fs.readFileSync(dataPath, 'utf8');
-        const lines = fileContent.split('\n');
-        for (const line of lines) {
-          if (line.trim()) {
-            const item = JSON.parse(line);
-            if (item.author && item.permlink) {
-              const key = `${item.author}/${item.permlink}`;
-              existingMap.set(key, item);
-            }
-          }
-        }
-      } catch (e) {
-        console.warn('[HIVE-RPC] Aviso ao ler data.json existente:', e.message);
-      }
-    }
-
-    // Novos posts têm precedência
-    for (const p of normalizedNewPosts) {
-      const key = `${p.author}/${p.permlink}`;
-      existingMap.set(key, p);
-    }
-
-    // Ordena do mais recente para o mais antigo
-    const allMerged = Array.from(existingMap.values()).sort((a, b) => {
-      const dateA = new Date(a.created || 0).getTime();
-      const dateB = new Date(b.created || 0).getTime();
-      return dateB - dateA;
-    });
-
-    // Escreve de volta no formato NDJSON
-    const writeStream = fs.createWriteStream(tempPath, { encoding: 'utf8' });
-    for (const item of allMerged) {
-      writeStream.write(JSON.stringify(item) + '\n');
-    }
-
-    await new Promise((resolve, reject) => {
-      writeStream.end(resolve);
-      writeStream.on('error', reject);
-    });
-
-    fs.renameSync(tempPath, dataPath);
+    const { rows: existing, skipped } = await loadPostCache(dataPath);
+    if (skipped) console.warn(`[HIVE-RPC] ${skipped} linha(s) ilegível(is) foram ignoradas no cache anterior.`);
+    const { rows: allMerged, added, retainedFetchedCount, prunedCacheRows } =
+      mergeRecentPostCache(existing, normalizedNewPosts);
+    await replacePostCache(dataPath, allMerged);
 
     const duration = Date.now() - startTime;
     syncStatus.lastSyncTime = new Date().toISOString();
     syncStatus.lastPostCount = allMerged.length;
     syncStatus.lastDurationMs = duration;
 
-    console.log(`[HIVE-RPC] Sincronização RPC direta concluída via ${usedNode}: ${normalizedNewPosts.length} novos, ${allMerged.length} total.`);
+    console.log(`[HIVE-RPC] Sincronização RPC direta concluída via ${usedNode}: ${normalizedNewPosts.length} recebidos (${added} adicionados), ${allMerged.length} total.`);
 
     return {
       success: true,
       newPostsCount: normalizedNewPosts.length,
+      addedPostsCount: added,
+      retainedFetchedCount,
+      prunedCacheRows,
+      requestedCount: totalWanted,
+      partial: normalizedNewPosts.length < totalWanted,
+      skippedCacheRows: skipped,
       totalCount: allMerged.length,
       durationMs: duration,
       timestamp: syncStatus.lastSyncTime,
@@ -500,8 +355,8 @@ export async function syncMissingReputations({ limit = 100 } = {}) {
   for await (const line of rl) {
     if (!line.trim()) continue;
     try {
-      const p = JSON.parse(line);
-      if (p.author) {
+      const p = parseCacheRow(line);
+      if (typeof p?.author === 'string') {
         const a = p.author.toLowerCase().trim().replace(/^@/, '');
         authorCounts.set(a, (authorCounts.get(a) || 0) + 1);
       }
