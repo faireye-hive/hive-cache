@@ -2,7 +2,6 @@
 
 import { showNotification } from '../ui/notifications.js';
 import { getReputationSyncMode } from '../config.js';
-import { canWriteServerCache } from './cacheAccess.js';
 
 const STORAGE_KEY = 'hive_author_reputations_v1';
 const CACHE_TTL_MS = 7 * 24 * 60 * 60 * 1000; // 7 dias de validade no cache
@@ -72,35 +71,12 @@ export function seedReputationCacheFromPosts(posts) {
   }
 })();
 
-let pendingServerBackup = {};
-let serverBackupTimeout = null;
-
-function scheduleServerReputationBackup(scoresObj) {
-  if (!canWriteServerCache()) return;
-  Object.assign(pendingServerBackup, scoresObj);
-  if (serverBackupTimeout) clearTimeout(serverBackupTimeout);
-  serverBackupTimeout = setTimeout(async () => {
-    const toSend = { ...pendingServerBackup };
-    pendingServerBackup = {};
-    if (Object.keys(toSend).length === 0) return;
-    try {
-      await fetch('/api/reputations', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ reputations: toSend }),
-      });
-    } catch (e) {
-      // Ignora silenciosamente se o endpoint não estiver acessível
-    }
-  }, 2500);
-}
-
 /**
  * Carrega o arquivo backup reputations.json do servidor para inicialização instantânea
  */
 export async function loadReputationsBackupFile() {
   try {
-    const res = await fetch('/reputations.json');
+    const res = await fetch('./reputations.json');
     if (res.ok) {
       const data = await res.json();
       const reps = data.reputations || data;
@@ -115,7 +91,7 @@ export async function loadReputationsBackupFile() {
           }
         }
         if (batch.size > 0) {
-          saveBatchToLocalStorage(batch, false);
+          saveBatchToLocalStorage(batch);
         }
         console.log(`[ReputationService] Inicializadas ${batch.size} reputações do arquivo de backup.`);
         return batch.size;
@@ -136,29 +112,23 @@ function saveToLocalStorage(author, score) {
       updatedAt: Date.now(),
     };
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    scheduleServerReputationBackup({ [author.toLowerCase()]: score });
   } catch (e) {
     console.error('Erro ao persistir reputação no localStorage:', e);
   }
 }
 
-function saveBatchToLocalStorage(mapOfScores, syncToServer = true) {
+function saveBatchToLocalStorage(mapOfScores) {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     const data = raw ? JSON.parse(raw) : {};
     const now = Date.now();
-    const serverObj = {};
     for (const [author, score] of mapOfScores.entries()) {
       data[author.toLowerCase()] = {
         score: score,
         updatedAt: now,
       };
-      serverObj[author.toLowerCase()] = score;
     }
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    if (syncToServer && Object.keys(serverObj).length > 0) {
-      scheduleServerReputationBackup(serverObj);
-    }
     return true;
   } catch (e) {
     console.error('Erro ao persistir lote de reputação no localStorage:', e);
@@ -441,7 +411,7 @@ export async function refreshConfirmedReputations(authors, {
       reputationMemoryCache.set(author, score);
       updateAuthorReputationBadges(author, score);
     }
-    if (scores.size) persisted = saveBatchToLocalStorage(scores, false) && persisted;
+    if (scores.size) persisted = saveBatchToLocalStorage(scores) && persisted;
     resolved += scores.size;
     processed += batch.length;
     onProgress?.({ processed, resolved, total: unique.length });

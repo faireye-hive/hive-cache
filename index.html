@@ -197,8 +197,8 @@
             </select>
           </div>
           <div class="toolbar-actions">
-            <button type="button" id="syncRpcBtn" class="btn-action workspace-sync" data-cache-action-title="Sync the latest posts directly through Hive RPC" title="Sync the latest posts directly through Hive RPC" disabled>
-              <i class="fas fa-bolt" aria-hidden="true"></i> Sync latest
+            <button type="button" id="syncRpcBtn" class="btn-action workspace-sync" data-cache-action-title="Read the latest posts into this browser through Hive RPC" title="Read the latest posts into this browser through Hive RPC" disabled>
+              <i class="fas fa-bolt" aria-hidden="true"></i> Refresh via RPC
             </button>
             <button type="button" id="refreshBtn" class="btn-action workspace-quiet" title="Reload posts from cache">
               <i class="fas fa-sync-alt" aria-hidden="true"></i> Reload
@@ -208,7 +208,7 @@
               <div class="workspace-actions-panel">
                 <p class="workspace-menu-label">Data &amp; moderation</p>
                 <button type="button" id="syncBlockchainBtn" class="btn-action" data-cache-action-title="Rebuild the last seven days of Hive posts and comments from HAFSQL" title="Rebuild the last seven days of Hive posts and comments from HAFSQL" disabled>
-                  <i class="fas fa-cloud-download-alt" aria-hidden="true"></i> Sync 7 days (HAFSQL)
+                  <i class="fas fa-cloud-download-alt" aria-hidden="true"></i> Read 7 days (HAFSQL)
                 </button>
                 <button type="button" id="hybridSyncBtn" class="btn-action" title="Open cache status and reputation tools" aria-haspopup="dialog">
                   <i class="fas fa-layer-group" aria-hidden="true"></i> Cache center
@@ -769,7 +769,7 @@
                 <div class="summary-content">
                   <p>Cached Posts and Comments: <span id="cacheStatsCount">0</span></p>
                   <p>Cache updated: <span id="cacheLastUpdate">-</span></p>
-                  <p>Last sync duration: <span id="cacheUpdateTime">-</span></p>
+                  <p>Browser cache expires: <span id="cacheUpdateTime">-</span></p>
                   <p>
                     Status:
                     <span id="cacheStatus" role="status">—</span>

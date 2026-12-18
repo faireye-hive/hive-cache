@@ -9,6 +9,8 @@ import { updateSystemStatus } from '../ui/domHelpers.js';
 import { seedReputationCacheFromPosts } from './reputationService.js';
 import { refreshBlacklistRanking } from '../moderation/blacklistRanking.js';
 import { parseCacheRow } from '../utils/cacheRows.js';
+import { fetchRecentHivePosts, normalizeRpcPost } from '../../postRpc.js';
+import { getBrowserPostSnapshot, saveBrowserPostSnapshot } from './browserPostCache.js';
 
 
 const BLACKLIST_FILE_PATH = './blacklist.json';
@@ -55,107 +57,133 @@ async function readCachedPosts(response) {
   }
 }
 
+let visibleSnapshot = null;
+let expirationTimer;
+let loadGeneration = 0;
+let pendingSync;
+
+export function getVisiblePostSnapshot() { return visibleSnapshot; }
+
+function presentPosts(data, snapshot = null) {
+  visibleSnapshot = snapshot;
+  clearTimeout(expirationTimer);
+  if (snapshot) {
+    expirationTimer = setTimeout(() => { void loadPosts(); }, Math.max(0, snapshot.expiresAt - Date.now()));
+  }
+  setAllPosts(data);
+  precalculateAuthorStats();
+  seedReputationCacheFromPosts(data);
+  updateAppFilterDropdown();
+  updateDomainFilterDropdown();
+  updatePostsDisplay();
+  updateSystemStatus();
+
+  document.getElementById('cacheCount').textContent = allPosts.length;
+  document.getElementById('lastUpdate').textContent = snapshot
+    ? new Date(snapshot.savedAt).toLocaleTimeString()
+    : 'Bundled snapshot';
+  if (document.getElementById('stats-section')?.classList.contains('active')) updateCachedStatistics();
+  refreshBlacklistRanking();
+}
+
 export async function loadPosts({ notify = true, preserveOnFailure = false } = {}) {
-  const loadingElement = document.getElementById("loadingPosts");
-  loadingElement.classList.remove("hidden");
-
+  const generation = ++loadGeneration;
+  const loadingElement = document.getElementById('loadingPosts');
+  loadingElement.classList.remove('hidden');
   try {
-    const response = await fetch("./data.json", { cache: "no-cache" });
-    if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-
-    const data = await readCachedPosts(response);
-    console.log(`Loaded ${data.length} cached posts and comments`);
-
-    setAllPosts(data);
-    precalculateAuthorStats();
-    seedReputationCacheFromPosts(data);
-    updateAppFilterDropdown();
-    updateDomainFilterDropdown();
-    updatePostsDisplay();
-    updateSystemStatus();
-
-    document.getElementById("cacheCount").textContent = allPosts.length;
-    document.getElementById("lastUpdate").textContent = "Now";
-    if (document.getElementById('stats-section')?.classList.contains('active')) {
-      updateCachedStatistics();
+    const snapshot = await getBrowserPostSnapshot().catch(() => null);
+    if (generation !== loadGeneration) return true;
+    if (snapshot) {
+      presentPosts(snapshot.rows, snapshot);
+      return true;
     }
-    refreshBlacklistRanking();
+    if (visibleSnapshot && visibleSnapshot.expiresAt <= Date.now()) {
+      visibleSnapshot = null;
+      setAllPosts([]);
+    }
+    const response = await fetch('./data.json', { cache: 'no-cache' });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const rows = await readCachedPosts(response);
+    if (generation !== loadGeneration) return true;
+    presentPosts(rows);
     return true;
   } catch (error) {
-    console.error("Erro ao carregar posts:", error);
-    if (notify) showNotification("Failed to load posts. Check data.json and your connection.", "error");
+    if (generation !== loadGeneration) return true;
+    console.warn('Could not load cached posts:', error.message);
+    if (notify) showNotification('Could not load saved posts. Use Reload to try again.', 'error');
     if (preserveOnFailure && allPosts.length) return false;
-
-    const container = document.getElementById("postsContainer");
-    container.innerHTML = `
-            <div class="error-message">
-                <i class="fas fa-exclamation-triangle"></i>
-                <h3>Failed to Process Data (NDJSON)</h3>
-                <p>Check that data.json exists and uses the NDJSON format (one JSON object per line).</p>
-                <button type="button" class="btn-primary retry-load-btn">
-                    <i class="fas fa-sync-alt"></i> Tentar novamente
-                </button>
-            </div>
-        `;
-    container.querySelector(".retry-load-btn")?.addEventListener("click", () => window.location.reload());
+    document.getElementById('postsContainer').textContent = 'No cached posts could be loaded. Use Reload to try again.';
     return false;
   } finally {
-    loadingElement.classList.add("hidden");
+    if (generation === loadGeneration) loadingElement.classList.add('hidden');
   }
 }
 
-// Funções showCacheStats e clearCache
 export async function showCacheStats() {
-  try {
-    const res = await fetch('/api/blockchain-status');
-    const data = await res.json();
-    const count = allPosts.length;
-    const sizeMB = data.file?.sizeMB || '0';
-    const lastSync = data.sync?.lastSyncTime ? new Date(data.sync.lastSyncTime).toLocaleTimeString('en-US') : 'N/A';
-    showNotification(
-      `Hive cache: ${count} posts (${sizeMB} MB). Last server sync: ${lastSync}`,
-      "info"
-    );
-  } catch (e) {
-    showNotification(`Posts in memory: ${allPosts.length}`, "info");
-  }
+  const snapshot = visibleSnapshot;
+  showNotification(snapshot
+    ? `${allPosts.length.toLocaleString()} posts in IndexedDB. Expires at ${new Date(snapshot.expiresAt).toLocaleTimeString()}.`
+    : `${allPosts.length.toLocaleString()} posts from the bundled snapshot. No browser snapshot is loaded.`, 'info');
 }
 
-async function refreshServerCache(path, source, notify) {
-  if (notify) showNotification(`Downloading from ${source}…`, "info");
-  try {
-    const response = await fetch(path, { method: 'POST' });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok || !result.success) {
-      const error = new Error(result.error || `Unexpected response from the sync server (HTTP ${response.status}).`);
-      error.status = response.status;
+const RPC_NODES = ['https://api.hive.blog', 'https://api.openhive.network', 'https://api.deathwing.me', 'https://rpc.mahdiyari.info'];
+
+async function readHafsql() {
+  const response = await fetch('/api/hafsql/posts', {
+    cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(45000),
+  });
+  if (response.status === 404 || !response.headers.get('content-type')?.includes('application/json')) {
+    throw new Error('HAFSQL requires the dashboard’s Express server; static hosting supports direct Hive RPC only.');
+  }
+  const payload = await response.json();
+  if (!response.ok || payload.success !== true || !Array.isArray(payload.rows)) {
+    throw new Error(response.status === 503 ? 'HAFSQL is temporarily unavailable. Try again shortly.' : 'HAFSQL could not be read.');
+  }
+  return { incoming: payload.rows, limited: payload.limited === true };
+}
+
+function refreshBrowserCache(source, query, notify) {
+  if (pendingSync) return Promise.reject(new Error('A browser refresh is already running.'));
+  pendingSync = Promise.resolve().then(async () => {
+    try {
+      if (!globalThis.indexedDB) throw new Error('IndexedDB is unavailable in this browser.');
+      const { incoming, limited, partial } = await query();
+      const snapshot = await saveBrowserPostSnapshot({ source, fallbackRows: allPosts, incoming });
+      ++loadGeneration;
+      document.getElementById('loadingPosts')?.classList.add('hidden');
+      let viewUpdated = true;
+      try {
+        presentPosts(snapshot.rows, snapshot);
+        loadRankingByPosts();
+        loadRankingByPayout();
+      } catch (renderError) {
+        viewUpdated = false;
+        console.warn('Posts were saved, but the view did not refresh:', renderError.message);
+      }
+      if (notify) showNotification(
+        viewUpdated ? `${snapshot.rows.length.toLocaleString()} posts in this browser’s temporary cache.` : 'Posts saved in IndexedDB. Use Reload to update this view.',
+        viewUpdated && !limited && !partial && !snapshot.limited ? 'success' : 'warning',
+      );
+      return { ...snapshot, limited: limited || snapshot.limited, partial, viewUpdated };
+    } catch (error) {
+      if (notify) showNotification(`Refresh failed: ${error.message}`, 'error');
       throw error;
     }
-    const viewUpdated = await loadPosts({ notify: false, preserveOnFailure: true });
-    if (viewUpdated) {
-      loadRankingByPosts();
-      loadRankingByPayout();
-      updateFlaggedCount();
-    }
-    if (notify) {
-      if (!viewUpdated) showNotification('Server cache updated. Use Reload to refresh this view.', "warning");
-      else if (result.partial) showNotification(`Partial ${source} sync: ${result.newPostsCount} of ${result.requestedCount} requested.`, "warning");
-      else showNotification(`Cache updated from ${source}.`, "success");
-    }
-    return { ...result, viewUpdated };
-  } catch (error) {
-    console.error(`${source} sync error:`, error);
-    if (notify) showNotification(`Sync failed: ${error.message}`, "error");
-    throw error;
-  }
+  }).finally(() => { pendingSync = undefined; });
+  return pendingSync;
 }
 
-export function syncBlockchainFromNetwork(hours = 168, { notify = true } = {}) {
-  return refreshServerCache(`/api/sync-blockchain?hours=${encodeURIComponent(hours)}`, 'HAFSQL', notify);
+export function syncBlockchainFromNetwork(_hours = 168, { notify = true } = {}) {
+  return refreshBrowserCache('hafsql', readHafsql, notify);
 }
 
 export function syncBlockchainRpcFromNetwork(limit = 20, { notify = true } = {}) {
-  return refreshServerCache(`/api/sync-rpc?limit=${encodeURIComponent(limit)}`, 'Hive RPC', notify);
+  const requested = Number.isSafeInteger(limit) ? Math.min(60, Math.max(1, limit)) : 20;
+  return refreshBrowserCache('rpc', async () => {
+    const { posts } = await fetchRecentHivePosts(RPC_NODES, requested);
+    if (!posts.length) throw new Error('Hive RPC did not return posts. Recheck the connection and try again.');
+    return { incoming: posts.map(normalizeRpcPost), partial: posts.length < requested };
+  }, notify);
 }
 
 export async function clearCache() {

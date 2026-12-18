@@ -126,7 +126,7 @@ test('a fetch with no usable timestamps does not expire the saved cache', async 
     post(2, { created: null }),
     post(3, { created: '2026-11-31T12:00:00Z' }), // JS Date would normalize this
     post(4, { created: '2026-12-17T12:00:01Z' }),
-  ], now), /cache original foi preservado/);
+  ], now), /existing cache was kept/);
   assert.equal(await readFile(file, 'utf8'), original);
 });
 

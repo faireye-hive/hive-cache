@@ -1,6 +1,5 @@
 import { getReputationCacheStats, clearReputationCache, refreshConfirmedReputations } from '../api/reputationService.js';
-import { initServerCacheAccess, subscribeServerCacheAccess } from '../api/cacheAccess.js';
-import { syncBlockchainRpcFromNetwork, syncBlockchainFromNetwork } from '../api/dataLoader.js';
+import { syncBlockchainRpcFromNetwork, syncBlockchainFromNetwork, getVisiblePostSnapshot } from '../api/dataLoader.js';
 import { allPosts, getReputationSyncMode, setReputationSyncMode } from '../config.js';
 import { showNotification } from './notifications.js';
 import { refreshPostsDisplay } from './domHelpers.js';
@@ -9,12 +8,6 @@ const AUTHOR_BATCH = 100;
 const RPC_POSTS = 20;
 const number = new Intl.NumberFormat('en-US');
 const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' });
-const accessCopy = {
-  checking: ['Checking access', 'Verifying whether this browser can update the shared cache.'],
-  writable: ['Updates available', 'This connection can update the server cache.'],
-  readonly: ['Read-only', 'The saved snapshot and local reputation tools still work. To sync shared posts, open a trusted local session or ask your server operator.'],
-  unavailable: ['Server offline', 'The dashboard API could not be reached. You can still review any loaded posts. Recheck the connection before syncing.'],
-};
 const icons = {
   layers: '<path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
@@ -26,11 +19,8 @@ function icon(name) {
   return `<svg class="cache-center__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${icons[name]}</svg>`;
 }
 const byId = id => document.getElementById(id);
-let access = 'checking';
 let postsBusy = false;
-let remoteSyncing = false;
 let reputationRun;
-let snapshotRequest = 0;
 let opener;
 
 function count(value) {
@@ -48,7 +38,7 @@ function applyControls() {
   for (const id of ['syncRpcBtn', 'syncBlockchainBtn', 'btnModalSyncRpc', 'btnModalSyncHafsql']) {
     const button = byId(id);
     if (!button) continue;
-    button.disabled = postsBusy || remoteSyncing || access !== 'writable';
+    button.disabled = postsBusy || !globalThis.indexedDB;
   }
   for (const id of ['btnSyncRepRpc', 'btnSyncRepHafsql', 'btnClearRepCache']) {
     const button = byId(id);
@@ -57,92 +47,45 @@ function applyControls() {
   byId('btnCancelRepSync').hidden = !reputationRun;
 }
 
-function renderAccess(value) {
-  access = value;
-  const [label, detail] = accessCopy[value];
-  const badge = byId('cacheAccessBadge');
-  badge.textContent = label;
-  badge.dataset.state = value;
-  byId('cacheAccessMessage').textContent = detail;
-  byId('cacheJumpToReputation').hidden = !['readonly', 'unavailable'].includes(value);
-  applyControls();
-}
-
 function renderReputationStats() {
   const stats = getReputationCacheStats();
   byId('repCacheStatsText').textContent = `${count(stats.memoryCount)} in memory · ${count(stats.storageCount)} saved in this browser`;
   byId('cacheReputationRetention').textContent = `Lookup cache: ${stats.ttlDays} days`;
 }
 
-async function readSnapshot() {
-  const request = ++snapshotRequest;
-  byId('cacheSnapshotState').textContent = 'Checking…';
-  byId('cacheSnapshotSize').textContent = '—';
-  byId('cacheSnapshotTime').textContent = '—';
-  try {
-    const response = await fetch('/api/blockchain-status', { cache: 'no-store', signal: AbortSignal.timeout(4500) });
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const result = await response.json();
-    if (result.status !== 'ok') throw new Error('Unexpected status');
-    if (request !== snapshotRequest) return;
-    const { file, sync } = result;
-    remoteSyncing = sync?.isSyncing === true;
-    byId('cacheSnapshotState').textContent = remoteSyncing ? 'Sync in progress' : sync?.lastError
-      ? 'Last sync failed' : file ? 'Snapshot available' : 'No snapshot';
-    if (file?.sizeMB != null) byId('cacheSnapshotSize').textContent = `${file.sizeMB} MB`;
-    const time = sync?.lastSyncTime ? new Date(sync.lastSyncTime) : null;
-    byId('cacheSnapshotTime').textContent = time && Number.isFinite(time.getTime()) ? date.format(time) : 'Not recorded';
-  } catch {
-    if (request !== snapshotRequest) return;
-    remoteSyncing = false;
-    byId('cacheSnapshotState').textContent = 'Status unavailable';
-  } finally {
-    if (request === snapshotRequest) applyControls();
-  }
-}
-
-function postsOutcome(source, result) {
-  if (source === 'hafsql') {
-    const summary = `${count(result.count)} posts and comments saved from HAFSQL.`;
-    return {
-      message: summary + (result.viewUpdated ? '' : ' The saved cache is newer than this view. Use Reload to catch up.'),
-      tone: result.viewUpdated ? 'success' : 'warning',
-    };
-  }
-  const summary = result.partial
-    ? `Hive RPC returned ${count(result.newPostsCount)} of ${count(result.requestedCount)} requested posts.`
-    : `Hive RPC returned ${count(result.newPostsCount)} posts.`;
-  const details = `${count(result.addedPostsCount)} added · ${count(result.totalCount)} in the rolling cache.`;
-  const retention = result.prunedCacheRows > 0 ? ` Removed ${count(result.prunedCacheRows)} outside the seven-day window.` : '';
-  return {
-    message: `${summary} ${details}${retention}` + (result.viewUpdated ? '' : ' Use Reload to update this view.'),
-    tone: result.partial || !result.viewUpdated ? 'warning' : 'success',
-  };
+function readSnapshot() {
+  const snapshot = getVisiblePostSnapshot();
+  byId('cacheSnapshotState').textContent = snapshot
+    ? (snapshot.source === 'hafsql' ? 'HAFSQL · IndexedDB' : 'Hive RPC · IndexedDB')
+    : 'Bundled snapshot';
+  byId('cacheSnapshotSize').textContent = count(allPosts.length);
+  byId('cacheSnapshotTime').textContent = snapshot ? date.format(snapshot.expiresAt) : '—';
 }
 
 async function runPostsSync(source) {
-  if (postsBusy || remoteSyncing || access !== 'writable') return;
+  if (postsBusy || !globalThis.indexedDB) return;
   postsBusy = true;
   applyControls();
-  status('postsSyncStatus', source === 'hafsql' ? 'Requesting up to seven days from HAFSQL…' : 'Requesting recent posts from Hive RPC…', 'working');
-
+  const progress = source === 'hafsql' ? 'Reading the last seven days from HAFSQL…' : 'Reading recent posts from Hive RPC…';
+  status('postsSyncStatus', progress, 'working');
+  if (!byId('hybridSyncModal').open) showNotification(progress, 'info');
   try {
     const result = source === 'hafsql'
       ? await syncBlockchainFromNetwork(168, { notify: false })
       : await syncBlockchainRpcFromNetwork(RPC_POSTS, { notify: false });
-    const { message, tone } = postsOutcome(source, result);
+    const notes = result.partial || result.limited ? ' The provider or cache limit returned a partial batch.' : '';
+    const reload = result.viewUpdated ? '' : ' Use Reload to update this view.';
+    const message = `${count(result.fetched)} received · ${count(result.rows.length)} in this browser’s temporary cache.${notes}${reload}`;
+    const tone = notes || reload ? 'warning' : 'success';
     status('postsSyncStatus', message, tone);
     if (!byId('hybridSyncModal').open) showNotification(message, tone);
   } catch (error) {
-    const message = error.status === 403
-      ? 'This browser cannot write to the shared cache. Open a trusted local session or ask the server operator.'
-      : 'The server did not confirm the sync. You can still review the current cache. Retry or check the server logs.';
+    const message = `${error.message} The previous browser cache was kept.`;
     status('postsSyncStatus', message, 'error');
     if (!byId('hybridSyncModal').open) showNotification(message, 'error');
-    if (error.status === 403) void initServerCacheAccess();
   } finally {
     postsBusy = false;
-    if (byId('hybridSyncModal').open) void readSnapshot();
+    if (byId('hybridSyncModal').open) readSnapshot();
     applyControls();
   }
 }
@@ -217,22 +160,21 @@ function markup() {
       <div class="cache-center__heading">
         <span class="cache-center__eyebrow">${icon('layers')} Workspace operations</span>
         <h2 id="cacheDialogTitle">Cache center</h2>
-        <p>Manage the shared post snapshot and this browser’s reputation scores.</p>
+        <p>Manage temporary posts and reputation scores in this browser.</p>
       </div>
       <button type="button" id="closeHybridSyncModal" class="cache-center__button cache-center__close" aria-label="Close cache center" autofocus>${icon('close')}</button>
     </header>
     <div class="cache-center__body">
       <section class="cache-center__panel" id="cachePostsPanel" aria-labelledby="cachePostsTitle">
         <div class="cache-center__section-head">
-          <div><div class="cache-center__eyebrow">01 / Shared data</div><h3 id="cachePostsTitle">Post snapshot</h3></div>
-          <span class="cache-center__badge" id="cacheAccessBadge" data-state="checking">Checking access</span>
+          <div><div class="cache-center__eyebrow">01 / This browser</div><h3 id="cachePostsTitle">Post snapshot</h3></div>
+          <span class="cache-center__badge" data-state="local">Browser only</span>
         </div>
-        <p class="cache-center__access" id="cacheAccessMessage" role="status">Verifying whether this browser can update the shared cache.</p>
-        <button type="button" class="cache-center__button cache-center__weak cache-center__jump" id="cacheJumpToReputation" hidden>Go to reputation tools <span aria-hidden="true">↓</span></button>
+        <p class="cache-center__access" id="cacheAccessMessage" role="status">New posts and comments expire from IndexedDB after one hour. Refreshing does not write to the server or Hive.</p>
         <dl class="cache-center__stats">
           <div><dt>Snapshot status</dt><dd id="cacheSnapshotState">Checking…</dd></div>
-          <div><dt>On disk</dt><dd id="cacheSnapshotSize">—</dd></div>
-          <div><dt>Last successful sync</dt><dd id="cacheSnapshotTime">—</dd></div>
+          <div><dt>Visible records</dt><dd id="cacheSnapshotSize">—</dd></div>
+          <div><dt>Browser cache expires</dt><dd id="cacheSnapshotTime">—</dd></div>
         </dl>
         <div class="cache-center__sources">
           <div class="cache-center__source">
@@ -242,8 +184,8 @@ function markup() {
           </div>
           <div class="cache-center__source">
             <span class="cache-center__source-label">${icon('database')} HAFSQL</span>
-            <p>Rebuild the snapshot with up to seven days of posts and comments.</p>
-            <button type="button" class="cache-center__button" id="btnModalSyncHafsql" disabled>Rebuild 7-day snapshot</button>
+            <p>Read up to seven days of posts and comments via the dashboard API.</p>
+            <button type="button" class="cache-center__button" id="btnModalSyncHafsql" disabled>Read past 7 days</button>
           </div>
         </div>
         <p class="cache-center__message" id="postsSyncStatus" role="status" hidden></p>
@@ -285,7 +227,7 @@ function markup() {
       </section>
     </div>
     <footer class="cache-center__footer">
-      <button type="button" class="cache-center__button cache-center__weak" id="cacheRecheckBtn">${icon('refresh')} Recheck server</button>
+      <button type="button" class="cache-center__button cache-center__weak" id="cacheRecheckBtn">${icon('refresh')} Refresh cache info</button>
       <button type="button" class="cache-center__button cache-center__primary" id="btnDoneHybridSync">Done</button>
     </footer>`;
   return dialog;
@@ -302,7 +244,7 @@ export function initHybridSyncModal() {
   if (byId('hybridSyncModal')) return;
   const dialog = markup();
   document.body.append(dialog);
-  subscribeServerCacheAccess(renderAccess);
+  applyControls();
   byId('hybridSyncBtn')?.addEventListener('click', openHybridSyncModal);
   byId('syncRpcBtn')?.addEventListener('click', () => { void runPostsSync('rpc'); });
   byId('syncBlockchainBtn')?.addEventListener('click', () => { void runPostsSync('hafsql'); });
@@ -326,15 +268,7 @@ export function initHybridSyncModal() {
     dialog.close();
     restoreFocus();
   });
-  byId('cacheJumpToReputation').addEventListener('click', () => {
-    const heading = byId('cacheReputationTitle');
-    heading.focus({ preventScroll: true });
-    byId('cacheReputationPanel').scrollIntoView({ block: 'start' });
-  });
-  byId('cacheRecheckBtn').addEventListener('click', () => {
-    void initServerCacheAccess();
-    void readSnapshot();
-  });
+  byId('cacheRecheckBtn').addEventListener('click', readSnapshot);
   byId('btnClearRepCache').addEventListener('click', () => setClearConfirmation(true));
   byId('cacheCancelClear').addEventListener('click', () => setClearConfirmation(false));
   byId('cacheConfirmClear').addEventListener('click', () => {
@@ -374,5 +308,5 @@ export function openHybridSyncModal(event) {
   renderReputationStats();
   dialog.showModal();
   dialog.querySelector('.cache-center__body').scrollTop = 0;
-  void readSnapshot();
+  readSnapshot();
 }

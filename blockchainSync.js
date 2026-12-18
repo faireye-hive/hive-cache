@@ -3,7 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { loadPostCache, mergeRecentPostCache, replacePostCache } from './postCacheStore.js';
-import { fetchRecentHivePosts } from './postRpc.js';
+import { fetchRecentHivePosts, normalizeRpcPost } from './postRpc.js';
 import { parseCacheRow } from './src/utils/cacheRows.js';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -17,7 +17,8 @@ export const DB_CONFIG = {
   database: process.env.PGDATABASE || 'haf_block_log',
   user: process.env.PGUSER || 'hafsql_public',
   password: process.env.PGPASSWORD || 'hafsql_public',
-  connectionTimeoutMillis: 15000,
+  connectionTimeoutMillis: 8000,
+  statement_timeout: 12000,
   idleTimeoutMillis: 30000,
   max: 5,
 };
@@ -45,7 +46,7 @@ export let syncStatus = {
 const HAFSQL_BATCH_HOURS = 24;
 const HOUR_MS = 60 * 60 * 1000;
 
-async function* readHafsqlPosts(client, startTime, hours, limit) {
+async function* readHafsqlPosts(client, startTime, hours, limit, deadline = Infinity) {
   const first = startTime - hours * HOUR_MS;
   let remaining = limit;
   for (let end = startTime; end > first && remaining !== 0;) {
@@ -53,7 +54,8 @@ async function* readHafsqlPosts(client, startTime, hours, limit) {
     const params = [new Date(start).toISOString(), new Date(end).toISOString()];
     if (remaining !== null) params.push(remaining);
 
-    const { rows } = await client.query(`
+    if (Date.now() >= deadline) throw new Error('HAFSQL snapshot request timed out');
+    const { rows } = await client.query({ text: `
       SELECT id, title, body, author, permlink, parent_author, parent_permlink, created,
              last_edited, cashout_time, remaining_till_cashout, tags, category,
              json_metadata, root_author, root_permlink, pending_payout_value, author_rewards,
@@ -65,7 +67,7 @@ async function* readHafsqlPosts(client, startTime, hours, limit) {
         AND author NOT IN ('ai-summaries', 'kgakakillerg', 'taskmaster4450le', 'ben.haase', 'conscript', 'hivebuzz', 'pizzatoken', 'pizzabot', 'redditposh')
       ORDER BY created DESC
       ${remaining !== null ? 'LIMIT $3' : ''}
-    `, params);
+    `, values: params, ...(Number.isFinite(deadline) ? { query_timeout: Math.min(12000, Math.max(1, deadline - Date.now())) } : {}) });
 
     for (const row of rows) {
       const interval = row.remaining_till_cashout;
@@ -80,6 +82,36 @@ async function* readHafsqlPosts(client, startTime, hours, limit) {
 
     if (remaining !== null) remaining -= rows.length;
     end = start;
+  }
+}
+
+// Read-only snapshot for browsers. This code never opens a cache file for writing.
+export async function readHafsqlBrowserSnapshot() {
+  const now = Date.now();
+  const limit = 12_000;
+  const byteLimit = 18 * 1024 * 1024;
+  const client = await getPool().connect();
+  const rows = [];
+  let bytes = 0;
+  let limited = false;
+  let failed;
+  try {
+    for await (const row of readHafsqlPosts(client, now, 168, limit + 1, now + 34_000)) {
+      const size = Buffer.byteLength(JSON.stringify(row), 'utf8') + 1;
+      if (rows.length >= limit || bytes + size > byteLimit) {
+        limited = true;
+        break;
+      }
+      rows.push(row);
+      bytes += size;
+    }
+    if (limited && !rows.length) throw new Error('HAFSQL data exceeds the browser response budget');
+    return { source: 'hafsql', rows, limited, from: new Date(now - 168 * HOUR_MS).toISOString() };
+  } catch (error) {
+    failed = error;
+    throw error;
+  } finally {
+    client.release(failed);
   }
 }
 
@@ -166,59 +198,7 @@ export async function syncHiveRpcData({ limit = 20 } = {}) {
     }
 
     // Normaliza posts para o formato esperado pelo dashboard
-    const normalizedNewPosts = rawPosts.map((p) => {
-      let meta = {};
-      try {
-        const parsed = typeof p.json_metadata === 'string' ? JSON.parse(p.json_metadata) : p.json_metadata;
-        if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) meta = parsed;
-      } catch (e) {
-        meta = {};
-      }
-
-      const pendingVal = p.pending_payout_value ?? (typeof p.payout === 'number' ? `${p.payout.toFixed(3)} HBD` : '0.000 HBD');
-
-      let parsedRep = null;
-      if (typeof p.author_reputation === 'number' && !isNaN(p.author_reputation)) {
-        parsedRep = Math.round(p.author_reputation);
-      } else if (p.author_reputation) {
-        const floatRep = parseFloat(p.author_reputation);
-        if (!isNaN(floatRep)) parsedRep = Math.round(floatRep);
-      }
-
-      return {
-        id: p.post_id || p.id,
-        title: p.title || '',
-        body: p.body || '',
-        author: p.author,
-        author_reputation: parsedRep,
-        permlink: p.permlink,
-        parent_author: p.parent_author || '',
-        parent_permlink: p.parent_permlink || '',
-        created: p.created,
-        last_edited: p.updated || p.last_edited || p.created,
-        cashout_time: p.cashout_time || '',
-        remaining_till_cashout: '7 days',
-        tags: Array.isArray(meta.tags) ? meta.tags : (p.category ? [p.category] : []),
-        category: p.category || (Array.isArray(meta.tags) ? meta.tags[0] : ''),
-        json_metadata: typeof p.json_metadata === 'object' ? JSON.stringify(p.json_metadata) : (p.json_metadata || '{}'),
-        root_author: p.root_author || p.author,
-        root_permlink: p.root_permlink || p.permlink,
-        pending_payout_value: pendingVal,
-        author_rewards: p.author_rewards || '0.000 HBD',
-        total_payout_value: p.total_payout_value || '0.000 HBD',
-        curator_payout_value: p.curator_payout_value || '0.000 HBD',
-        beneficiary_payout_value: '0.000 HBD',
-        total_rshares: p.net_rshares || 0,
-        net_rshares: p.net_rshares || 0,
-        total_vote_weight: 0,
-        beneficiaries: p.beneficiaries || [],
-        max_accepted_payout: p.max_accepted_payout || '1000000.000 HBD',
-        percent_hbd: p.percent_hbd ?? 10000,
-        allow_votes: p.allow_votes ?? true,
-        allow_curation_rewards: p.allow_curation_rewards ?? true,
-        deleted: false,
-      };
-    });
+    const normalizedNewPosts = rawPosts.map(normalizeRpcPost);
 
     const dataPath = path.join(__dirname, 'data.json');
     const { rows: existing, skipped } = await loadPostCache(dataPath);
